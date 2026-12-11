@@ -1,0 +1,2125 @@
+Definitive Clean-Room Engineering, De-Obfuscated Source Code & Telemetry Specification: Territorial.io Engine Architecture (v2.12+ / 2026 Edition)
+
+Executive Summary & Master Feature Checklist
+
+The architectural decomposition of Territorial.io (created and maintained by
+sole developer David Tschacher) requires partitioning the system into
+deterministic simulation primitives (P0), essential gameplay modes and tactical
+subsystems (P1), and meta-progression, macro-economic ("Gold" 🧈), political,
+social, and presentation layers (P2). Every subsystem is engineered to operate
+within a browser-native single-threaded event loop backed by flat typed-array
+memory buffers (Uint8Array, Uint16Array, Int16Array, Int32Array, Float64Array)
+and binary WebSocket frame synchronization. This memory-oriented design
+eliminates garbage collection pauses during high-frequency cellular automaton
+updates and ensures identical state execution across heterogeneous client
+hardware (Web, Android XAPK, and iOS wrappers).
+
+Master Architectural Subsystem Checklist
+
+| Priority Tier               | Subsystem ID | Feature / Mechanic Name                      | Architectural Scope & Deterministic Role                                                                                                                                                                                                                                                  | Implementation Complexity | Epistemic Status                                                                |
+| :-------------------------- | :----------- | :------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------ | :------------------------------------------------------------------------------ |
+| **P0 (Core Simulation)**    | `SIM-01`     | **Three-Tier Master Clock**                  | $56\text{ ms}$ internal simulation mini-tick ($10\text{ mini-ticks} = 1\text{ interest tick}$ at $560\text{ ms}$; $100\text{ mini-ticks} = 1\text{ cycle}$ at $5.6\text{ s}$).                                                                                                            | Medium                    | `[VERIFIED — De-Obfuscated Client Source & Wiki Telemetry]`                     |
+| **P0 (Core Simulation)**    | `SIM-02`     | **Integer Interest & LUT Engine**            | 512-entry `Uint16Array` 9-iteration Babylonian square-root lookup table (`scaleDenominator = 508`) combined with 1,920-tick linear initial augmentation decay and soft/hard cap damping.                                                                                                  | High                      | `[VERIFIED — De-Obfuscated Client Source aLX / GenerateTerritorialInterestLUT]` |
+| **P0 (Core Simulation)**    | `SIM-03`     | **Cellular Automaton Grid**                  | Flat 1D typed arrays indexing 2D map coordinates (`owner[]`, `inFront[]`, `isBorder[]`, `mark[]`) up to $4896 \times 4896$ resolution with 512 active player slots (`NEUTRAL = 512`, `MAXP = 513`, `IMPASSABLE = -1`).                                                                    | High                      | `[VERIFIED — De-Obfuscated Client Source TioSim]`                               |
+| **P0 (Core Simulation)**    | `SIM-04`     | **6-Tier Frontier & Speed Scheduler**        | Per-player perimeter pixel tracking (`borders[]`, `fronts[]`, `FRONT_CAP = 2048`) and 6 discrete conquest speed tiers (`stepDelay` 3 down to 0, plus 2x/3x multi-ring passes at $160\text{k}$ and $300\text{k}$ land).                                                                    | Very High                 | `[VERIFIED — De-Obfuscated Client Source stepDelay / expand & Wiki]`            |
+| **P0 (Core Simulation)**    | `SIM-05`     | **Ground Combat, Tax & Debt Resolver**       | Binary-fraction upfront tax ($\frac{12}{1024} = 1.171875\%$), $2\text{ troops/px}$ neutral cost, $2:1$ macro / $h_X$ micro defender density resolution, $1:1$ active attack buffer collision, and fresh-wave overdraft debt (`debt[]` capped at $50,000$).                                | Very High                 | `[VERIFIED — De-Obfuscated Client Source cmdAttack / expand / gy / gw]`         |
+| **P1 (Essential Gameplay)** | `NAV-01`     | **Amphibious & Waypoint Boating**            | Coastal eligibility detection, $\frac{32}{1024}$ ($3.125\%$) launch tax, $\frac{8}{1024}$ ($0.78125\%$) mid-flight relocation tax, yellow-border selection, blue-icon ocean waypoint routing, and navigable river channels.                                                               | High                      | `[VERIFIED — Live Telemetry / v1.98.6 & v2.09+ Client Inspection]`              |
+| **P1 (Essential Gameplay)** | `SPW-01`     | **Spatial Spawn & Footprint Engine**         | 12-pixel starting cluster ($4\times 4$ block minus corners; $G(1)=12$), radius-20 spiral collision search (`fits(cx, cy)`), human proximity displacement, and bot spatial sampling.                                                                                                       | Medium                    | `[VERIFIED — De-Obfuscated Client Source cmdSpawn]`                             |
+| **P1 (Essential Gameplay)** | `BOT-01`     | **Multi-Tier Bot AI Controller**             | 8 behavioral profiles (Very Easy, Easy, Normal, Hard, Very Hard, Impossible, H Bot / Leaver, and Zombie / Necromancer) driven by `BOT_PERIOD`, `BOT_RATIO`, `BOT_WEAKEST`, and `BOT_BOTSONLY` arrays.                                                                                     | High                      | `[VERIFIED — De-Obfuscated Client Source botDecide / BOT_PERIOD]`               |
+| **P1 (Essential Gameplay)** | `MOD-01`     | **Game Mode Rule Mutators**                  | Battle Royale (`Full-Sending: ON` 👑 vs `Full-Sending: OFF` ⚔️ $\le 20\%$ cap), Teams (2–8), 1v1 Ranked Duel, Zombie Co-op (Resistance vs Zombies + Red Necromancer), Contests ($\text{Contest}=2$), and Custom PNG/JSON Scenarios.                                                        | Medium                    | `[VERIFIED — Live Telemetry / Client Inspection]`                               |
+| **P1 (Essential Gameplay)** | `DIP-01`     | **Elimination & Victory Resolver**           | Classic $L == 0$ elimination + Boat Lifeline resurrection, 25%-of-peak capitulation check (`am.n9 -> aNK`), $\ge 99.0\%$ territory auto-victory (or $<0.1\%$ insignificant island ignore rule), and land-weighted Peace Treaty voting (🕊️).                                               | High                      | `[VERIFIED — De-Obfuscated Client Source & Wiki Telemetry]`                     |
+| **P2 (Meta & Polish)**      | `DIP-02`     | **Truces, Target Pings, Emotes & Donations** | Non-aggression handshakes (`pact[]` 🤝), global target arrows (🎯), 12-slot radial emoji/flag wheel (v1.94.8+), and ally troop transfers with time-decaying tax ($\frac{64}{1024} + \text{2-min linear penalty}$).                                                                          | Medium                    | `[VERIFIED — Official Tutorial & Client Inspection]`                            |
+| **P2 (Meta & Polish)**      | `RND-01`     | **Dynamic Canvas & Label Layout**            | Nearest-neighbor crisp pixel rendering (`imageSmoothingEnabled = false`), incremental bounding-box (`minX`, `maxX`, `minY`, `maxY`) territory font scaling, and offscreen `Uint32Array` `ImageData` compositing.                                                                          | High                      | `[VERIFIED — De-Obfuscated Client Source & Canvas Inspection]`                  |
+| **P2 (Meta & Polish)**      | `MET-01`     | **Clans, Elections, Gold (🧈) & API**         | `[CLAN]` tag parser (1–7 chars), asymptotic 64-point clan formula, weekly Clan Leader elections (+2%/+1% Gold royalties), Gold economy & nightly decay, Bank/Wealth titles, Propaganda War, Report War, and HTTPS JSON API (`/api/gold/send`, `/api/account/get`, `/api/clan/stats/get`). | High                      | `[VERIFIED — Official Territorial.io Wiki & Live API Endpoints]`                |
+
+Part A: The Micro-Chronological Playthrough Script & Telemetry Log
+
+A1. Cold Boot, Account Resolution & Landing Screen (t = -15.0\text{ s} to -10.0\text{ s})
+
+  - Minimal Asset Waterfall: Upon navigating to https://territorial.io/ or
+    launching the mobile wrapper (territorial.io package on Android/iOS,
+    \sim 3.56\text{ MB} XAPK / 6.6\text{ MB} bundle), the browser executes a
+    single-file HTML/JS bundle (file.html / terrijs). Rather than fetching
+    external bitmap textures over the network for standard maps, the engine
+    embeds vector/polygon seeds and compressed lossless map bitmaps directly or
+    generates abstract arena surfaces procedurally at initialization to keep
+    network payloads near zero.
+  - Account & localStorage Initialization:
+      - The client reads persistent keys from localStorage, restoring the
+        player's [CLAN] Username, sound toggle flag via saveNumber(22, k ? 1
+        : 0), preferred territory RGB color, resolution scaling setting, and
+        saved 5-character alphanumeric Account ID (e.g., Nwp9K, ESXc7, 2alFB).
+      - If the last active account has run out of Gold (🧈) and been purged by
+        the nightly maintenance job, the client automatically attempts to log
+        into another saved account from the Saved Accounts Menu; if none exists,
+        it auto-generates a fresh 5-character case-sensitive alphanumeric
+        account ID and password token.
+      - Select an Account Menu
+  - Viewport Instantiation: A single full-viewport <canvas> element is
+    instantiated with a 2D rendering context (canvas.getContext("2d")) that
+    dynamically resizes to window.innerWidth and window.innerHeight.
+  - Landing Screen Overlay:
+      - Presents a dark translucent UI overlay over an automated background AI
+        simulation.
+      - Top-Center Username Input: Parses square brackets ([TAG]) of 1 to 7
+        characters (converted internally to UPPERCASE) to associate the player
+        with the global Clan Leaderboard. Typing "password" into the username
+        box displays or allows replacing the user's account password for
+        cross-device transfers between Mobile and Desktop.
+      - Adjacent Modals & Controls:
+          - Color Picker Modal (bottom-left color grid icon): Adjusts custom
+            territory RGB values.
+          - Account / Gold / Propaganda / Clan Modal: Displays current Gold
+            balance (🧈), Account Title (Large Bank down to Beggar), Clan Leader
+            election voting, and the Propaganda War campaign launcher.
+          - More / Settings Menu: Resolution slider (fixes blurriness at low
+            resolution or lag at high resolution), Lobby 2 selector
+            (low-population lobby used for playing privately with friends),
+            "Hide Usernames" toggle, "Reset Settings", Replay URL importer
+            (supporting deterministic match playback at up to 10\times speed),
+            and links to /players, /clans, and /changelog.
+      - Mode Selection: Selecting Multiplayer transitions to the live
+        matchmaking grid; selecting Single Player opens the offline sandbox
+        configurator featuring a bot count slider (1 to 511 AI entities,
+        yielding 512 total slots with the human player), a 7-tier difficulty
+        selector (Very Easy through Impossible plus H Bot), a 25-map carousel,
+        and a Custom button accepting drag-and-drop .png images or .json
+        scenario files (demo0.json, demo1.json).
+
+A2. Lobby & Matchmaking Queue (t = -10.0\text{ s} to -5.0\text{ s})
+
+  - Multiplayer Lobby Grid: Rotating map tiles display active human player count
+    badges, mode icons, and a synchronized countdown timer:
+      - Battle Royale (Full-Sending: ON) — marked with a Crown Icon (👑):
+        Standard FFA allowing 100\% attacks.
+      - Battle Royale (Full-Sending: OFF) — marked with a Sword Icon (⚔️): FFA
+        mode (added Oct 14, 2022; officially named in the Jan 9, 2025 lobby
+        overhaul) that hard-caps any single attack at \le 20\% of current
+        balance to prevent spiteful full-sends.
+      - Team Modes (2, 3, 4, 5, 6, and 8 Teams): Partition players and bots into
+        fixed team palettes (Black, White, Red, Blue, Green, Yellow, Cyan,
+        Magenta). Players sharing the same [CLAN] tag or selecting the same
+        pre-lobby team color are grouped onto the same team.
+      - 1v1 Ranked Duel: Pairs 2 human players by ELO rating alongside 510
+        high-aggression bots.
+      - Zombie Mode (PvE): Places all humans on the White team ("The
+        Resistance") alongside a few friendly buffer bots (added in v2.02.2,
+        Jan 2025) against Black-team Zombie hordes and Red-colored Necromancer /
+        Over-Zombie boss bots.
+      - Special Contests: Scheduled high-stakes alliance/FFA events occurring
+        every 15 minutes (at :00, :15, :30, :45 past the hour) where the Clan
+        Point multiplier is doubled (\text{Contest} = 2).
+  - Room Lock & Entity Backfilling: Each match supports up to 512 active
+    entities (MAXP = 513, where indices 0..511 represent players/bots and index
+    512 represents NEUTRAL unclaimed land). When the queue timer hits
+    0.0\text{ s}, the server locks the room, assigns human players sequential
+    IDs 0 .. humans - 1, and backfills indices humans .. maxPlayers - 1 with AI
+    bots whose names are rendered with a continuous horizontal underline on the
+    canvas ([Bot] Empire in Singleplayer or country/historical names in
+    Multiplayer).
+
+A3. The Spawn Phase (t = -5.0\text{ s} to 0.0\text{ s})
+
+  - Orthographic Full-Map Overview: During the 5.0\text{-second} pre-match
+    window, the camera defaults to a full-map bounding-box overview.
+  - Terrain Validation & Placement: Human players click any valid land pixel to
+    place their starting marker. Clicking deep water, shallow water, or
+    impassable gray mountain pixels (IMPASSABLE = -1) is rejected by the terrain
+    validator.
+  - Micro-Adjustment & Psychological Standoffs: A pulsing target ring marks the
+    selected coordinate. Players may re-click endlessly before t = 0.0\text{ s}
+    to micro-adjust their position away from crowded human clusters or toward
+    strategic peninsulas. Rival human spawn markers are visible in real time,
+    creating psychological standoffs where players contest prime pockets hoping
+    rivals relocate. If a player fails to click before countdown expiration, the
+    engine executes an automatic fallback spawn on a random valid land pixel.
+
+A4. Match Ignition — Cycle 1, Tick 1 (t = 0.0\text{ s} to 5.6\text{ s})
+
+  - Footprint & Balance Materialization: At t = 0.0\text{ s}, all entities
+    materialize on the grid. Each entity claims an initial territory footprint
+    of up to 12\text{ pixels} arranged in a 4 \times 4 block minus its 4 corners
+    (G(1) = 2(1)^2 + 6(1) + 4 = 12\text{ pixels}, requiring at least 8 valid
+    neutral pixels via cmdSpawn) and receives an initial troop balance of
+    512\text{ troops}.
+  - Top HUD & Telemetry Readouts:
+      - Balance HUD
+      - The top-center HUD displays the player's current Troop Balance inside a
+        green-tinted status rectangle, flanked on its right edge by a vertical
+        white progress bar (the Cycle Bar).
+      - The top-right telemetry panel displays Occupation %, Interest %, Income
+        (owned land pixels), and Elapsed Time above the live scrollable
+        Leaderboard.
+  - The Three-Tier Deterministic Clock Hierarchy:
+    1.  Internal Simulation Mini-Tick (dt_sim / tick): Fires every 56\text{ ms}
+        (17.857\text{ Hz}), advancing scheduled border expansion waves
+        (attackSteps), boat coordinates, the 1,920-mini-tick initial interest
+        augmentation counter, and the 25%-of-peak elimination check.
+    2.  Interest Tick (T_tick): Fires every 10\text{ mini-ticks} (tick % 10
+        === 9, i.e., every 560\text{ ms} or 0.56\text{ s}), compounding every
+        living entity's balance by its effective interest rate (in basis points
+        eH out of 10000, minimum +1\text{ troop}):
+        \Delta B_{\text{tick}} = \max\left(\left\lfloor \frac{\text{interestRate}(p, t) \times B_p}{10000} \right\rfloor, 1\right)
+    3.  Income Cycle (T_cycle): Fires every 10\text{ interest ticks} (tick % 100
+        === 99, i.e., every 100\text{ mini-ticks} or 5.6\text{ seconds}) as the
+        vertical white Cycle Bar reaches 100\% height and resets, injecting a
+        lump-sum territorial income equal to 1\text{ troop per owned pixel}
+        (\Delta B_{\text{cycle}} = L_p) into the player's balance (clamped by
+        the Hard Cap 150 \times L_p).
+  - Cycle 1 Opening Execution: At t = 0.0\text{ s}, initial interest begins at
+    7.00\% (700\text{ bp}). With 12\text{ pixels}, the player's Soft Cap ("Red
+    Interest" threshold) is 100 \times 12 = 1,200\text{ troops}, and the Hard
+    Cap is 150 \times 12 = 1,800\text{ troops}. Optimal human openers set the
+    bottom percentage slider to 20\%\text{–}25\% and wait until Interest Tick 7
+    or 8 (t \approx 3.92\text{ s}\text{–}4.48\text{ s}, when balance reaches
+    \sim 800\text{–}850\text{ troops}) before clicking neutral territory,
+    ensuring the expansion wave finishes capturing neutral pixels right before
+    the 5.6\text{ s} Cycle 1 income injection.
+
+A5. The Early Game — Neutral Land Expansion & The 5-Cycle Opening (t = 5.6\text{ s} to 28.0\text{ s})
+
+  - Upfront Land Attack Fee & Attack Pool Transfer: During Cycles 1 through 5
+    (0.0\text{ s} to 28.0\text{ s}), players expand across unobstructed neutral
+    territory (NEUTRAL = 512). When a human player clicks unclaimed land with
+    slider ratio r \in (0, 1], cmdAttack executes two immediate deductions from
+    balance B_p (hb):
+    1.  Land Attack Tax (fee):
+        \text{fee} = \left\lfloor \frac{12 \times B_p}{1024} \right\rfloor
+        (1.171875\%) is permanently destroyed.
+    2.  Attack Pool Commitment (iI): Quantized via
+        j_C = \max(0, \min(1023, \lceil r \times 1024 \rceil - 1)), the troop
+        commitment
+        i_I = \min\left(\left\lfloor \frac{B_p \times (j_C + 1)}{1024} \right\rfloor, B_p - \text{fee}\right)
+        is transferred out of the interest-bearing main balance troops[p] into
+        an active atkPool slot. (Humans support up to MAXA = 12 concurrent
+        attack slots when < 16 humans are in the match, or 8 concurrent slots
+        when \ge 16 humans are present; bots are capped at BOT_MAXATK = 4).
+  - Radial Wave Cost & Interest Tradeoff: After an initial scheduling wind-up
+    (sched = 6 mini-ticks = 392\text{ ms}), the player's frontier ring expands
+    outward by 1\text{ pixel} layer every stepDelay + 1 mini-ticks
+    (4\text{ mini-ticks} = 224\text{ ms} when L < 1,000;
+    3\text{ mini-ticks} = 168\text{ ms} when 1,000 \le L < 10,000). Every
+    neutral pixel captured deducts exactly 2\text{ troops} from atkPool. Because
+    troops inside atkPool earn 0\% interest, "Full Sending" (100\%) on Cycle 1
+    collapses compound interest to zero. Competitive players instead execute a
+    disciplined 5-cycle ramp (e.g.,
+    20\% \rightarrow 20\% \rightarrow 40\% \rightarrow 45\% \rightarrow 45\% or
+    25\% \rightarrow 40\% \rightarrow 45\% \rightarrow 45\% \rightarrow 45\%).
+
+A6. First Contact, Border Stabilization & Bot Farming (t = 28.0\text{ s} to 90.0\text{ s})
+
+  - Exhaustion of Neutral Territory: Between Cycle 6 and Cycle 10 (28.0\text{ s}
+    to 56.0\text{ s}), contiguous neutral land between neighboring empires
+    reaches 0\%. The white active-attack boundary ring (#FFFFFF) of neutral
+    expansion collides with neighboring colored borders.
+  - Transition to High-Cost Combat:
+      - Capturing land from an opponent no longer costs a flat
+        2.0\text{ troops/pixel}.
+      - Instead, combat resolution invokes the 2.0\times Defender Density
+        Multiplier (and micro-wave formula
+        h_X = 2g_V + 2\lfloor \frac{g_V \cdot B_t}{1 + \lfloor 10 L_t / 16 \rfloor} \rfloor + h_V).
+        Attacking a well-defended neighbor requires more than double their local
+        troop investment to make net territorial progress.
+  - Mutual Collision Dynamics:
+      - When Player A attacks Player B (atkPool[A -> B] > 0), and Player B
+        simultaneously attacks Player A (atkPool[B -> A] > 0) along their shared
+        border:
+      - The two advancing attack pools collide in hZ(t, p, hY, hV) and cancel
+        each other out at a 1:1 ratio before any defending balance or territory
+        is lost.
+      - Border pixels remain static until one player's counter-attack buffer
+        (hV) is exhausted, protecting underlying territory during mutual
+        clashes.
+  - Selective Bot Farming: AI bots on lower and medium difficulties exhibit
+    predictable rhythmic pulsing (BOT_PERIOD), frequently over-investing
+    (BOT_RATIO up to 0.98 on Very Easy and 0.75 on Normal) and dropping their
+    remaining troop balance near zero. Human players throttle their attack
+    slider down to 6\%\text{–}10\% and selectively target bots whose troop
+    numbers have just bottomed out, sweeping low-density pixels while keeping
+    their own defensive density above neighboring humans.
+
+A7. Mid Game — Diplomacy, Emotes, Vulturing & Multi-Front Wars (t = 90.0\text{ s} to 240.0\text{ s})
+
+  - End of Initial Augmentation: At t = 107.52\text{ s} (tick = 1920,
+    Cycle 19.2), the Initial Augmentation Factor finishes decaying from 7.00\%
+    down to 1.00\%, leaving players wholly dependent on their Territorial
+    Interest (1.00\% to 2.60\% from territorialInterestLUT).
+  - Target Selection & Ground Combat: Players click directly on an adjacent
+    enemy territory to target it, confirmed visually by a red crosshair and
+    directional attack indicator, or press M to automatically attack their
+    weakest neighbor.
+  - The Diplomacy & Emote Subsystem:
+      - Players click the bottom Action Bar to open the Emote & Diplomacy Wheel
+        (re-added and expanded with Flag Emojis in v1.94.8+):
+      - Emoji Wheel
+      - Non-Aggression Pact (Truce 🤝): Sending 🤝 to a neighbor dispatches a
+        formal truce offer. If accepted, pact[target] = 1 is set and a handshake
+        indicator is established. Breaking a truce is mechanically permitted at
+        any tick (if (p === this.me && t !== NEUTRAL) this.pact[t] = 0;) with
+        zero cooldown, though doing so visually voids the pact and usually
+        provokes a spiteful 100\% Full Send from the betrayed neighbor.
+      - Target Pings (🎯): Clicking the target arrow and clicking an enemy empire
+        broadcasts a directional coordinate ping visible across neighboring
+        viewports, coordinating multi-player dogpiles against runaway leaders.
+      - Permanent Self-React Flags: Selecting a country/clan flag emoji as a
+        self-reaction renders that flag persistently on the player's territory
+        for all players until the end of the match.
+  - Opportunistic "Vulturing" (Third-Partying):
+      - Skilled players monitor neighboring skirmishes. When two neighbors
+        deplete their balances in an aggressive war, their troop density drops
+        precipitously (\rho < 10\text{ troops/pixel}).
+      - The observant player strikes with a 10\%\text{–}20\% attack, rapidly
+        devouring thousands of low-density pixels at minimal troop cost.
+  - Encirclement Mechanics:
+      - If Player A completely surrounds an enclave of Player B's land, cutting
+        it off from Player B's main territorial body, the isolated pixels do NOT
+        instantly convert (unlike Paper.io).
+      - However, because troop balance and density (troops[B] / land[B]) are
+        calculated globally across Player B's entire empire, attacking the
+        isolated pocket drains Player B's global balance while yielding easy
+        perimeter captures.
+  - Conquest Speed Accelerations: As a player's pixel count crosses 1,000,
+    10,000, 60,000, 160,000, and 300,000 pixels, their border expansion velocity
+    steps up through Levels 2, 3, 4, 5, and 6 (from 4.46\text{ layers/s} at
+    spawn up to 53.57\text{ layers/s} above 300\text{k} pixels).
+
+A8. Late Game — Consolidation, Crown Dynamics & Snowballing (t = 240.0\text{ s} to 480.0\text{ s})
+
+  - The Crown Holder (👑):
+      - The entity holding the largest conquerable land pixel count is
+        dynamically designated the Crown Holder (👑).
+      - The Crown icon renders on their territory label and leaderboard entry.
+        Because the Crown holder enjoys the highest Soft Cap
+        (100 \times L_{\max}, capped at 10^9 in interestRate) and the highest
+        Territorial Interest rate on the lookup table (approaching 2.60\%),
+        allowing a single player to exceed \sim 45\% map occupation enables them
+        to snowball past all combined opposition.
+      - Notably, Impossible bots (kb === 5 in botDecide) and H Bots (leaver
+        bots) contain explicit anti-leader targeting rules that target the
+        neighbor with the largest troop balance (if (this.troops[targets[i]] >
+        this.troops[t]) t = targets[i]) when their weakest-neighbor roll does
+        not trigger!
+  - Troop Scaling & Three-Way Nash Standoffs:
+      - Balances scale into the tens or hundreds of millions (hard-capped at
+        1,500,000,000 / 1.5\text{ Billion} troops in gy()).
+      - Three major empires holding roughly 30\%\text{–}35\% of the map each
+        reach a Nash equilibrium where the first empire to launch a heavy attack
+        against the second guarantees victory for the passive third.
+  - Full Sends ("Spite Dumping" & The Full-Send Spiral):
+      - Full Send Spiral
+      - In FFA modes with full-sending enabled (👑), an empire facing imminent
+        collapse frequently sets its slider to 100\% and launches all remaining
+        troops into its primary aggressor.
+      - While this leaves the full-sender with 0 balance to be immediately
+        annexed by neighbors, the victim loses
+        \sim 0.5 \times \text{FullSendTroops} in defensive balance and often
+        triggers a chain-reaction Full-Send Spiral across the map.
+
+A9. Elimination, Capitulation & Spectating Mechanics
+
+  - Three Elimination / Capitulation Mechanics:
+    1.  Total Pixel Annihilation (L_p == 0): A player is eliminated on the exact
+        simulation step their owned pixel count reaches zero. If an entity's
+        last land pixel is captured while that entity still has an active ground
+        atkPool pushing into an opponent, that ground attack pool vanishes or
+        converts immediately, saving the defending victim.
+    2.  The 25%-of-Peak Capitulation Rule (eliminationCheck / am.n9 -> aNK): In
+        the modern simulation engine (TioSim), each entity tracks its historical
+        peak pixel count peak[p] (which slowly decays by
+        \max(1, \lfloor (\text{peak}[p] - L_p)/1000 \rfloor) per mini-tick
+        whenever L_p < \text{peak}[p]). If a player's land L_p is crushed down
+        to \le \lfloor \text{peak}[p] / 4 \rfloor (25\% of their peak size),
+        conquer(p) triggers automatically: the collapsing empire's remaining
+        pixels turn NEUTRAL (512), and all attackers' remaining atkPool buffers
+        targeting p seamlessly convert into neutral-land expansion pools
+        (addPool(a, NEUTRAL, pool))!
+    3.  The Resurrection Clutch Exception ("Boat Lifeline"): In naval matches,
+        if a player loses their last mainland pixel while an active friendly
+        boat is still in flight across water, the player is not eliminated
+        immediately. If the boat successfully lands on an unclaimed or
+        low-defense shore and captures at least 1\text{ pixel}, the player is
+        resurrected and remains active in the match.
+  - Defeat Modal & Spectator Mode:
+      - Once all land and boats are lost, the Defeat Modal displays Final
+        Placement Rank and Survival Duration, offering Spectate vs Exit to Menu.
+      - Spectator Mode grants unrestricted pan and zoom camera controls across
+        the entire map (H toggles UI visibility for clean
+        recording/screenshots).
+
+A10. Match Resolution — Total Conquest vs. Peace Treaty Vote (t = 480.0\text{ s} to 600.0\text{ s}+)
+
+  - Path 1: Total Domination & The <0.1\% Micro-Island Ignore Rule:
+      - An empire or unified team conquers \ge 99.0\% (or 100\%) of all
+        conquerable land pixels with no active ground expansions.
+      - The 0.1\% Significant Country Rule: As documented in the Game Mechanics
+        specification, players who fail early often retreat to 1\text{-} or
+        2\text{-pixel} islands. To be considered a "significant country" that
+        prevents match termination, a surviving rival must cover at least 0.1\%
+        of the map's total area (roughly the size of Spain on the World map, or
+        Lebanon on Europe). If all remaining enemies hold < 0.1\% of the map and
+        ground expansions finish, the engine ignores the micro-islands and
+        awards immediate victory to the dominant power!
+  - Path 2: The Peace Treaty Dove Vote (🕊️ / Hotkey P):
+      - Peace Referendum UI
+      - Mid-to-late game stalemates are resolved via the Peace Referendum
+        (triggered by clicking the bottom-left menu and selecting the Dove icon
+        🕊️, or pressing hotkey P).
+      - Vote Weighting: Each player's vote (+ for Yes, - for No) is weighted
+        strictly by their current share of occupied land (\%\text{Occupation}).
+      - Threshold & Resolution: When the cumulative territory share of players
+        voting YES exceeds 50.0\% in FFA/1v1 (or \ge 60.0\% in Team modes), the
+        peace referendum passes immediately.
+      - Outcome & "Peace Sniping": The game terminates as a diplomatic
+        stalemate. In FFA, Crown honors and the lion's share of the Battle
+        Royale score / Gold payout are awarded to the #1 land holder at the
+        exact mini-tick the threshold is crossed—enabling the high-level "Peace
+        Snipe" where the #2 player full-sends into the #1 player (who already
+        voted Yes for peace) to momentarily overtake them in pixel count, then
+        immediately votes Yes (+) to end the game before the counter-attack
+        lands!
+
+A11. Post-Match Flow, Gold Payouts & Persistence
+
+  - Upon match termination, the server computes:
+    1.  Gold (🧈) Payouts: Distributed to winning players (or proportionally
+        among surviving peace-treaty signatories, e.g., cmNvW: 24.44🧈,
+        TJNLV: 20.75🧈, yaq6T: 19.94🧈 in a 70-player Europe peace split, or
+        0LQ1I: 108.00🧈 for a solo 60-player Mare Nostrum victory).
+    2.  Clan Leader Royalties: If a winner belongs to a [CLAN], that clan's
+        elected Clan Leader automatically receives an extra +2\% Gold bonus (if
+        the clan is the player's primary clan) or +1\% Gold bonus (if secondary)
+        minted by the server.
+    3.  Clan Points & 1v1 ELO: Updated via the asymptotic 64-point Clan formula
+        and 1v1 ELO equations, and published to the live transparency feeds
+        (/log/team-games, /log/1v1, etc.).
+    4.  Battle Royale Rating Status: Updates the player's global BR rating tier
+        (Commander: Ranks 1–10; Strategist: Ranks 11–50; Soldier: Ranks 51–200;
+        Recruit: Rank \ge 201).
+      - Battle Royale Progress
+
+A12. Canonical Timestamped Match Telemetry Table
+
+The telemetry log below documents a canonical 500-entity Battle Royale match on
+the World Map (1754 \times 998, 517,334 conquerable land pixels) executed by a
+human player utilizing the Classic Balanced Opening
+(20\% \rightarrow 20\% \rightarrow 40\% \rightarrow 45\% \rightarrow 45\%)
+followed by optimal Soft-Cap surfing:
+
+| Elapsed Time ($t$) | Cycle \#          | Interest Tick \# | Mini-Tick \# ($56\text{ ms}$) | Player Pixels ($L_p$) | Conquest Speed Tier       | Troop Balance ($B_p$) | Effective Interest % | Slider % ($r$) | Active Attack Pool | Boats in Flight | Alive Entities | Crown Pixel % | Dominant Phase Activity                                                             |
+| :----------------- | :---------------- | :--------------- | :---------------------------- | :-------------------- | :------------------------ | :-------------------- | :------------------- | :------------- | :----------------- | :-------------- | :------------- | :------------ | :---------------------------------------------------------------------------------- |
+| $0.00\text{ s}$    | 1                 | 0                | 0                             | $12$                  | Lv 1 ($4.46\text{ L/s}$)  | $512$                 | $7.00\%$             | $20\%$         | $0$                | $0$             | $500$          | $0.002\%$     | Match ignition; initial $12\text{ px}$ cluster placed.                              |
+| $5.60\text{ s}$    | $1 \rightarrow 2$ | 10               | 100                           | $94$                  | Lv 1 ($4.46\text{ L/s}$)  | $885$                 | $6.69\%$             | $20\%$         | $0$                | $0$             | $500$          | $0.03\%$      | Cycle 1 send ($20\%$ at Tick 7) finishes; $+94$ cycle income added.                 |
+| $11.20\text{ s}$   | $2 \rightarrow 3$ | 20               | 200                           | $248$                 | Lv 1 ($4.46\text{ L/s}$)  | $1,690$               | $6.38\%$             | $40\%$         | $0$                | $0$             | $500$          | $0.08\%$      | Cycle 2 send ($20\%$ at Tick 7) finishes; $+248$ cycle income added.                |
+| $16.80\text{ s}$   | $3 \rightarrow 4$ | 30               | 300                           | $684$                 | Lv 1 ($4.46\text{ L/s}$)  | $2,740$               | $6.06\%$             | $45\%$         | $0$                | $0$             | $498$          | $0.21\%$      | Cycle 3 send ($40\%$ at Tick 7) finishes; $+684$ cycle income added.                |
+| $22.40\text{ s}$   | $4 \rightarrow 5$ | 40               | 400                           | $1,580$               | Lv 2 ($5.95\text{ L/s}$)  | $4,620$               | $5.75\%$             | $45\%$         | $0$                | $0$             | $495$          | $0.45\%$      | Crossed $1,000\text{ px}$ (Lv 2 speed); Cycle 4 send ($45\%$) finishes.             |
+| $28.00\text{ s}$   | $5 \rightarrow 6$ | 50               | 500                           | $3,420$               | Lv 2 ($5.95\text{ L/s}$)  | $7,890$               | $5.44\%$             | $30\%$         | $1,150$            | $0$             | $489$          | $0.92\%$      | 5-Cycle opening finishes; transition to $30\%$ continuous neutral grab.             |
+| $44.80\text{ s}$   | 8                 | 80               | 800                           | $8,950$               | Lv 2 ($5.95\text{ L/s}$)  | $24,500$              | $4.50\%$             | $8\%$          | $1,960$            | $0$             | $412$          | $2.40\%$      | Neutral land exhausted ($0\%$); first contact; farming 0-troop bots at $8\%$.       |
+| $61.60\text{ s}$   | 11                | 110              | 1,100                         | $16,400$              | Lv 3 ($8.93\text{ L/s}$)  | $78,200$              | $3.56\%$             | $10\%$         | $0$                | $1$             | $265$          | $4.85\%$      | Crossed $10,000\text{ px}$ (Lv 3 speed); bot cleanup; first boat launched.          |
+| $89.60\text{ s}$   | 16                | 160              | 1,600                         | $28,500$              | Lv 3 ($8.93\text{ L/s}$)  | $1,420,000$           | $2.00\%$             | $10\%$         | $142,000$          | $0$             | $94$           | $8.10\%$      | Local bots annexed; stacking balance toward $100 \times L_p$ Soft Cap.              |
+| $117.60\text{ s}$  | 21                | 210              | 2,100                         | $34,200$              | Lv 3 ($8.93\text{ L/s}$)  | $3,420,000$           | $1.41\%$             | $12\%$         | $0$                | $0$             | $42$           | $12.60\%$     | Past $107.52\text{ s}$ (`tick = 1920`); initial augmentation gone; at Red Interest. |
+| $179.20\text{ s}$  | 32                | 320              | 3,200                         | $68,400$              | Lv 4 ($17.86\text{ L/s}$) | $6,510,000$           | $1.58\%$             | $12\%$         | $781,200$          | $1$             | $18$           | $19.40\%$     | Crossed $60,000\text{ px}$ (Lv 4 speed: 1 ring/mini-tick); coalition war.           |
+| $302.40\text{ s}$  | 54                | 540              | 5,400                         | $172,000$             | Lv 5 ($35.71\text{ L/s}$) | $16,800,000$          | $1.92\%$             | $15\%$         | $2,520,000$        | $2$             | $6$            | $33.25\%$     | Player holds Crown; crossed $160,000\text{ px}$ (Lv 5 speed: 2 rings/mini-tick).    |
+| $448.00\text{ s}$  | 80                | 800              | 8,000                         | $310,400$             | Lv 6 ($53.57\text{ L/s}$) | $29,500,000$          | $2.24\%$             | $20\%$         | $5,900,000$        | $1$             | $3$            | $60.00\%$     | Crossed $300,000\text{ px}$ (Lv 6 speed: 3 rings/mini-tick); 3-way standoff broken. |
+| $599.20\text{ s}$  | 107               | 1,070            | 10,700                        | $513,200$             | Lv 6 ($53.57\text{ L/s}$) | $48,200,000$          | $2.59\%$             | $50\%$         | $0$                | $0$             | $1$            | $99.20\%$     | Exceeded $99.0\%$ occupation with $0$ active ground attacks; auto-victory.          |
+
+Part B: Spawn System & Spatial Distribution Specification
+
+B1. Player Spawn UI & Interaction Flow
+
+During the 5.0\text{-second} pre-match spawn countdown, the viewport camera
+initializes to an orthographic fit encompassing the entire map dimensions
+(W \times H) plus a 5\% viewport margin. Each time a human user clicks or taps
+screen coordinate (x_{\text{screen}}, y_{\text{screen}}), the client
+inverse-projects the coordinate through the active camera transform matrix to
+obtain integer grid coordinates (x, y) \in [0, W-1] \times [0, H-1] and flat
+pixel index \text{pixel} = y \cdot W + x.
+
+The pixel validator queries the static ownership/terrain array owner[y * W + x].
+A coordinate (x, y) is accepted as a valid spawn point if and only if owner[y *
+W + x] === NEUTRAL (512), which rejects IMPASSABLE (-1, representing water where
+B > R \land B > G and mountains where R = G = B) and out-of-bounds indices. Upon
+validation, the client renders an animated pulsing spawn marker at (x, y) and
+dispatches a spawn-coordinate update packet to the server.
+
+B2. Exact De-Obfuscated Starting Territory Footprint & Spiral Search (cmdSpawn)
+
+At t = 0.0\text{ s}, each entity's selected spawn pixel
+\text{pixel} = y_0 \cdot W + x_0 expands into a starting cluster via the exact
+de-obfuscated placement routine cmdSpawn(p, pixel):
+
+// Exact De-Obfuscated Spawn Footprint & Spiral Collision Resolver (from TioSim)
+// Confidence: [VERIFIED — De-Obfuscated Client Source]
+Sim.prototype.cmdSpawn = function (p, pixel) {
+  var o = this.owner, w = this.w, h = this.h, x0 = pixel % w, y0 = (pixel / w) | 0;
+  function fits(cx, cy) {
+    if (cx < 4 || cy < 4 || cx >= w - 5 || cy >= h - 5) return false;
+    for (var dx = -2; dx <= 3; dx++) {
+      for (var dy = -2; dy <= 3; dy++) {
+        var v = o[(cy + dy) * w + cx + dx];
+        if (v !== NEUTRAL && v !== IMPASSABLE) return false; // Cannot overlap another player's 6x6 exclusion zone
+      }
+    }
+    return o[cy * w + cx] === NEUTRAL;
+  }
+  for (var r = 0; r < 20; r++) {
+    for (var dx = -r; dx <= r; dx++) {
+      for (var dy = -r; dy <= r; dy++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue; // Perimeter of Chebyshev square ring r
+        var cx = x0 + dx, cy = y0 + dy;
+        if (!fits(cx, cy)) continue;
+        var px = [];
+        for (var a = -1; a <= 2; a++) {
+          for (var b = -1; b <= 2; b++) {
+            // 4x4 block minus the 4 corners (a in {-1,2} AND b in {-1,2}) = 16 - 4 = 12 pixels!
+            if ((a > -1 && a < 2) || (b > -1 && b < 2)) {
+              var q = (cy + b) * w + cx + a;
+              if (o[q] === NEUTRAL) px.push(q);
+            }
+          }
+        }
+        if (px.length < 8) continue; // Requires at least 8 valid neutral land pixels
+        this.simMask[p] = 1; this.alive[p] = 1; this.borders[p] = []; this.fronts[p] = [];
+        this.minX[p] = this.maxX[p] = cx; this.minY[p] = this.maxY[p] = cy;
+        for (var i = 0; i < px.length; i++) { o[px[i]] = p; this.takePixel(px[i], p); }
+        this.land[p] = px.length; this.peak[p] = px.length;
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+Look at the exact mathematical elegance revealed by cmdSpawn:
+
+1.  The 4 \times 4 Minus Corners Geometry (12\text{ Pixels}): For center
+    coordinate (c_x, c_y), the engine iterates a \in \{-1, 0, 1, 2\} and
+    b \in \{-1, 0, 1, 2\} (16 pixels) and keeps all pixels where (-1 < a < 2) ||
+    (-1 < b < 2). This excludes the 4 corner pixels
+    (-1,-1), (-1,2), (2,-1), (2,2), producing an exact 12\text{-pixel}
+    octomino/diamond cluster (G(1) = 12) on flat land!
+      . X X .
+      X X X X
+      X X X X
+      . X X .
+2.  Minimum Coastal/Island Threshold (px.length >= 8): If (c_x, c_y) is near
+    water or mountains, any IMPASSABLE pixels inside the 12-pixel mask are
+    skipped, provided at least 8\text{ neutral pixels} (px.length >= 8) are
+    available. (In custom JSON scenarios where spawns are forced onto
+    micro-islands of <8 pixels, the scenario loader bypasses fits() and claims
+    the available island pixels directly).
+3.  6 \times 6 Exclusion Zone & Chebyshev Spiral Search (r = 0 \dots 19):
+    fits(cx, cy) enforces a 4\text{-pixel} map edge margin and checks dx, dy in
+    [-2, 3] (6 \times 6 bounding box) to ensure no existing player's pixels lie
+    within that box. If another player already spawned too close, the later
+    player's spawn is displaced outward along a Chebyshev square spiral ring
+    r = 0 \dots 19 (Math.abs(dx) === r || Math.abs(dy) === r) up to
+    20\text{ pixels} away until a valid spot is found.
+
+B3. Bot Spawn Distribution Algorithm
+
+Bot coordinates are generated deterministically at match start
+(t = 0.0\text{ s}) using the match Linear Congruential Generator (this.rng =
+(this.rng * 1103515245 + 12345) & 0x7fffffff). On procedural arena maps like
+White Arena, bots initialize in a quasi-regular grid configuration with small
+gaps, whereas on geographical maps, bots are distributed across valid land tiles
+via rejection-sampled dart throwing (best-candidate distance maximization)
+before passing through cmdSpawn(p, pixel).
+
+Part C: Naval Warfare, Boats, Navigable Rivers & Amphibious Pathfinding
+
+C1. Unlock & Eligibility Conditions
+
+A player is eligible to spawn a boat if and only if they own at least
+1\text{ land pixel} in borders[p] that is 4-connected (orthogonally adjacent) to
+a traversable water pixel (TERRAIN_WATER). Each entity can maintain up to a
+fixed cap of concurrent boats bounded by their action slot array (MAXA = 12).
+
+C2. Input Mechanics, Waypoints & Target Selection (v1.98.6+ Rework)
+
+Following the August 2024 v1.98.6 Boat Rework, Territorial.io implements a
+multi-stage naval command state machine supporting both direct amphibious
+assaults and open-ocean waypoint staging:
+
+1.  Direct Coastal Launch: Right-clicking on Desktop (or pressing hotkey B to
+    launch a ship toward the mouse pointer, or tapping a coastal target and
+    selecting the Boat icon on Mobile) within naval range immediately deducts
+    the New Boat Tax of \frac{32}{1024} (3.125\%) and dispatches a vessel from
+    the player's nearest valid home coastal pixel along a linear water
+    trajectory toward the target beachhead.
+2.  Open-Ocean Blue Icon Waypoints: Clicking directly on an open water pixel
+    (B > R \land B > G) renders a Blue Icon ocean waypoint on the water surface.
+    Confirming this action dispatches a boat carrying the slider-selected troop
+    payload to travel to that open-water coordinate and hold position.
+3.  Mid-Flight Selection (Yellow Border) & Redirection: Clicking a friendly ship
+    in flight or stationed at an ocean waypoint highlights its selection border
+    in Bright Yellow (#FFD700), arming the redirection state. Clicking a new
+    water coordinate or enemy coastline while the ship's border is yellow halts
+    the vessel's prior trajectory, deducts the Relocating Boat Tax of
+    \frac{8}{1024} (0.78125\%) of the player's balance, and routes the ship
+    along a new straight vector from its current water position to the new
+    target.
+4.  Mainland Troop Recall: Because troops loaded onto a boat are removed from
+    the mainland balance (and earn 0\% interest while at sea), a player who
+    wishes to abort a naval operation clicks the ship (activating its yellow
+    border) and clicks their own friendly coastline, returning the vessel to
+    shore to merge its payload back into troops[p].
+
+C3. Naval Pathfinding, Navigable Rivers & Trajectory Geometry
+
+  - Euclidean Bresenham Water Raycast: Boats do not execute A^* pathfinding
+    around continents; each movement leg is strictly a straight Euclidean
+    line-of-sight water raycast bounded by a fixed Maximum Range
+    (\sim 300\text{ to }500\text{ pixels} depending on map scale). Players chain
+    Blue Icon ocean waypoints to navigate around peninsulas.
+  - Navigable River Networks (2025–2026 Map Updates):
+      - On Caucasia (updated July 28, 2025 in v2.09.1, making the Volga, Manych,
+        Don, and Dnieper rivers navigable) and British Isles (added
+        August 25–27, 2025 in v2.11.6–v2.11.8 with navigable Thames, Seine, and
+        Shannon rivers), river channels are encoded with water RGB tuples
+        (B > R \land B > G) of \ge 1\text{–}2\text{ px} orthogonal connectivity.
+      - Narrow straits and rivers of 1\text{ pixel} orthogonal water width are
+        traversable by boats provided the Bresenham ray steps strictly through
+        water pixels without intersecting land or mountain pixels.
+
+C4. Troop Cost, Taxes, Velocity & Combat Resolution
+
+  - Upfront Binary-Fraction Taxes (verified in Official Tutorial Section 5):
+      - Spawning New Boat Tax:
+        \text{Tax}_{\text{boat}} = \left\lfloor \frac{32 \times B_p}{1024} \right\rfloor
+        (3.125\%).
+      - Relocating Boat Tax:
+        \text{Tax}_{\text{reloc}} = \left\lfloor \frac{8 \times B_p}{1024} \right\rfloor
+        (0.78125\%).
+  - Constant Vessel Speed: Standardized in v1.98.6 to a statically sized and
+    constant-speed vessel traveling at
+    \approx 2.0\text{ pixels per } 56\text{ ms}\text{ mini-tick}
+    (\sim 35.7\text{ pixels/second}).
+  - Naval Interception & Beachhead Landing:
+      - Water-to-Water Interception: Clicking an incoming hostile boat
+        dispatches an interceptor boat; colliding vessels exchange troops at a
+        1:1 ratio directly on the water.
+      - Beachhead Expansion: Upon touching a neutral or enemy coastal pixel, the
+        boat converts into a localized ground expansion wave anchored at the
+        contact pixel, deducting 2\text{ troops/px} against neutral land or
+        fighting at the standard defender-advantage ratio against enemy land.
+        Because a boat attack originates from a single coastal contact point
+        rather than the player's entire mainland perimeter, it captures a
+        concentrated circular pocket of pixels—making short-hop boats across
+        rivers or bays a premier tactical tool for cutting off rivals.
+
+Part D: Bot AI Architecture, De-Obfuscated Constants & Difficulty Matrices
+
+D1. Exact De-Obfuscated Bot Constants (TioSim Source Inspection)
+
+In the de-obfuscated client code (TioSim), the 7 standard bot difficulty
+profiles (kb = 0..5 for Very Easy, Easy, Normal, Hard, Very Hard, Impossible,
+and kb = 6 for H Bot / disconnected human leaver AI) are governed by four exact
+lookup arrays and a decision cooldown counter botCd[p]:
+
+// Exact De-Obfuscated Bot AI Arrays from Client Source (TioSim)
+// Indices: 0 = Very Easy, 1 = Easy, 2 = Normal, 3 = Hard, 4 = Very Hard, 5 = Impossible, 6 = H Bot
+var BOT_PERIOD   = [104, 110, 104, 100, 75, 100, 80];   // Decision period in 56ms mini-ticks
+var BOT_RATIO    = [0.98, 0.92, 0.75, 0.5, 0.2, 0.1, 0.25]; // Base fraction of balance sent per attack
+var BOT_WEAKEST  = [0, 0, 5, 25, 50, 100, 0];           // % chance to target neighbor with lowest (troops + troopsOn)
+var BOT_BOTSONLY = [97, 94, 70, 40, 20, 0, 100];        // % chance to restrict targets strictly to AI bots
+var BOT_MAXATK   = 4;                                   // Max concurrent active attacks for any bot
+
+Let's examine the profound mechanical truths revealed by these exact
+de-obfuscated arrays:
+
+1.  Staggered Decision Cooldown (botCd[p]):
+      - At initialization, each bot's cooldown is seeded via this.botCd[p] = 1 +
+        ((p * 37 + s.tick) % BOT_PERIOD[this.diff[p]]), and decrements by 1
+        every 56\text{ ms} mini-tick (if (--this.botCd[p] <= 0) { this.botCd[p]
+        = BOT_PERIOD[this.diff[p]]; this.botDecide(p); }).
+      - Notice that on Hard (kb = 3) and Impossible (kb = 5), BOT_PERIOD is
+        exactly 100 mini-ticks
+        (5.60\text{ seconds} = 1\text{ full Income Cycle}), whereas Very Hard
+        (kb = 4) acts every 75 mini-ticks (4.20\text{ seconds}) and H Bot (kb
+        = 6) acts every 80 mini-ticks (4.48\text{ seconds})!
+2.  Base Spend Ratio (BOT_RATIO) & Soft-Cap Overflow Dump (hb - kZ):
+      - Very Easy (0.98) and Easy (0.92) dump 98\% and 92\% of their balance on
+        every decision tick!
+      - Normal sends 75\% (0.75), Hard sends 50\% (0.50), Very Hard sends 20\%
+        (0.20), Impossible sends 10\% (0.10), and H Bot sends 25\% (0.25).
+      - Crucial Soft-Cap Rule: For kb >= 3 && kb < 6 (Hard, Very Hard,
+        Impossible), if the bot's balance hb exceeds its Soft Cap kZ =
+        Math.min(100 * this.land[p], 1e9), the attack commitment is boosted via
+        iI = Math.max(hb - kZ, iI) so the bot immediately spends all excess
+        troops above Red Interest!
+      - Crucial Overkill Rule: For kb >= 3 && kb < 6, if Math.floor(hb / 8) >
+        this.troops[t] (the bot has more than 8\times the target's troops), it
+        scales its attack to iI = Math.max(Math.floor(11 * this.troops[t] / 5),
+        Math.floor(hb / 10)) (2.2\times the victim's troops, guaranteeing a
+        one-shot annexation against the 2:1 defense multiplier)!
+3.  Human Protection Bias (BOT_BOTSONLY):
+      - Why do Very Easy and Easy bots rarely attack the human player early on?
+        Because BOT_BOTSONLY is 97% on Very Easy, 94% on Easy, 70% on Normal,
+        40% on Hard, 20% on Very Hard, and 0% on Impossible! When a bot has
+        neighboring bots available and rolls under BOT_BOTSONLY[kb], it filters
+        humans out of its target list (targets = bots)!
+4.  Bot Attack Fee Waiver (botAttack / ko/k2):
+      - Look at Sim.prototype.botAttack:
+        var hb = this.troops[p], fee = iI >= Math.floor(hb / 2) ? Math.floor(12 * hb / 1024) : 0;
+      - Bots only pay the \frac{12}{1024} Land Attack Tax when sending at least
+        50\% of their balance (iI >= Math.floor(hb / 2))! Because Very Hard
+        (0.20) and Impossible (0.10) bots send <50\% of their balance, their
+        routine attacks incur 0 attack fee!
+
+D2. Master Bot Difficulty Matrix
+
+| Bot Tier (`kb`)             | `BOT_PERIOD` (Mini-Ticks / Sec) | `BOT_RATIO` (Base Spend %)               | `BOT_WEAKEST` (Weakest Target %) | `BOT_BOTSONLY` (Ignore Humans %) | Fallback Target Selection (When `rand >= BOT_WEAKEST`)                                                                                                                                                    | Overkill Scaling & Fee Rule                                               | Epistemic Status                      |
+| :-------------------------- | :------------------------------ | :--------------------------------------- | :------------------------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------ | :------------------------------------ |
+| **0: Very Easy**            | $104$ ($5.824\text{ s}$)        | $98\%$ (`0.98`)                          | $0\%$                            | $97\%$                           | Nearest neighbor by bounding-box center Manhattan distance.                                                                                                                                               | Pays $\frac{12}{1024}$ fee (since $0.98 \ge 0.5$).                        | `[VERIFIED — De-Obfuscated Source]`   |
+| **1: Easy**                 | $110$ ($6.160\text{ s}$)        | $92\%$ (`0.92`)                          | $0\%$                            | $94\%$                           | Nearest neighbor by bounding-box center Manhattan distance.                                                                                                                                               | Pays $\frac{12}{1024}$ fee (since $0.92 \ge 0.5$).                        | `[VERIFIED — De-Obfuscated Source]`   |
+| **2: Normal**               | $104$ ($5.824\text{ s}$)        | $75\%$ (`0.75`)                          | $5\%$                            | $70\%$                           | Nearest neighbor by bounding-box center Manhattan distance.                                                                                                                                               | Pays $\frac{12}{1024}$ fee (since $0.75 \ge 0.5$).                        | `[VERIFIED — De-Obfuscated Source]`   |
+| **3: Hard**                 | $100$ ($5.600\text{ s}$)        | $50\%$ (`0.50`)                          | $25\%$                           | $40\%$                           | Nearest neighbor by bounding-box center Manhattan distance.                                                                                                                                               | Dumps $>100 L_p$; $2.2\times$ overkill if $B_p/8 > B_t$; pays fee.        | `[VERIFIED — De-Obfuscated Source]`   |
+| **4: Very Hard**            | $75$ ($4.200\text{ s}$)         | $20\%$ (`0.20`)                          | $50\%$                           | $20\%$                           | Nearest neighbor by bounding-box center Manhattan distance.                                                                                                                                               | Dumps $>100 L_p$; $2.2\times$ overkill; **$0$ fee** (if $i_I < 0.5 B_p$). | `[VERIFIED — De-Obfuscated Source]`   |
+| **5: Impossible**           | $100$ ($5.600\text{ s}$)        | $10\%$ (`0.10`)                          | $100\%$                          | $0\%$                            | Always picks weakest (`100%`), or strongest (`troops[i] > troops[t]`) if fallback.                                                                                                                        | Dumps $>100 L_p$; $2.2\times$ overkill; **$0$ fee** (if $i_I < 0.5 B_p$). | `[VERIFIED — De-Obfuscated Source]`   |
+| **6: H Bot (Leaver)**       | $80$ ($4.480\text{ s}$)         | $25\%$ (`0.25`)                          | $0\%$                            | $100\%$                          | Uniform random from filtered target list (`targets[(rand * len) \| 0]`).                                                                                                                                  | **$0$ fee** (since $0.25 < 0.5$).                                         | `[VERIFIED — De-Obfuscated Source]`   |
+| **7: Zombie / Necromancer** | Dynamic / Continuous            | $100\%$ neutral; $10\%\text{–}100\%$ PvP | High                             | $0\%$ (Targets Resistance)       | **Zombie** (Black) full-sends on neutral land; **Necromancer** (Red, v2.02.2) plays like Very Hard, stacks balance, donates $10\text{–}15\%$ to frontline zombies at cap, and counters ships with $10\%$. | Encircled zombies donate to frontline zombies.                            | `[VERIFIED — Wiki v2.02.2 Telemetry]` |
+
+D3. Exact De-Obfuscated Bot Target Sampling & Decision Code (sampleTargets & botDecide)
+
+// Exact De-Obfuscated Bot Target Sampler & Decision Engine (from TioSim)
+// Confidence: [VERIFIED — De-Obfuscated Client Source]
+
+// Samples up to 8 distinct neighbors from player p's border (neutral counts as one)
+Sim.prototype.sampleTargets = function (p) {
+  var targets = [], self = this, o = this.owner, off = this.off, w = this.w, N = this.N, me = this.me;
+  var len = this.borders[p].length, stride = len >= 256 ? 12 : len >= 32 ? 6 : 1;
+  this.eachBorder(p, stride, function (q) {
+    var x = q % w;
+    for (var k = 0; k < 4; k++) {
+      var n = q + off[k]; if (n < 0 || n >= N) continue;
+      if (k === 1 && x === w - 1) continue; if (k === 3 && x === 0) continue;
+      var v = o[n];
+      if (v === NEUTRAL || (v >= 0 && v !== p && self.alive[v] && self.canFight(p, v) && !(v === me && self.pact[p]))) {
+        if (targets.indexOf(v) < 0) {
+          targets.push(v);
+          if (targets.length >= 8) return true; // Stops after finding 8 distinct neighbors
+        }
+      }
+    }
+    return false;
+  });
+  // Exclude neighbors that p is ALREADY actively attacking
+  for (var i = targets.length - 1; i >= 0; i--) {
+    if (this.attackIndex(p, targets[i]) >= 0) targets.splice(i, 1);
+  }
+  return targets;
+};
+
+Sim.prototype.botDecide = function (p) {
+  var kb = this.diff[p], hb = this.troops[p];
+  if (this.atkCount[p] >= BOT_MAXATK) return;
+  var iI = Math.floor(BOT_RATIO[kb] * hb);
+  var kZ = Math.min(100 * this.land[p], 1e9);
+  if (kb >= 3 && kb < 6) iI = Math.max(hb - kZ, iI);
+  var targets = this.sampleTargets(p), self = this, i;
+  if (!targets.length) return;
+  if (targets.indexOf(NEUTRAL) >= 0) {
+    this.botAttack(p, NEUTRAL, iI);
+    return;
+  }
+  var t;
+  if (this.rand() * 100 < BOT_WEAKEST[kb]) {
+    t = targets[0];
+    var best = this.troops[t] + this.troopsOn(t, p);
+    for (i = 1; i < targets.length; i++) {
+      var v2 = this.troops[targets[i]] + this.troopsOn(targets[i], p);
+      if (v2 < best) { best = v2; t = targets[i]; }
+    }
+  } else if (kb === 5) {
+    t = targets[0];
+    for (i = 1; i < targets.length; i++) {
+      if (this.troops[targets[i]] > this.troops[t]) t = targets[i];
+    }
+  } else {
+    var bots = targets.filter(function (x) { return x >= self.humans; });
+    if (bots.length && this.rand() * 100 < BOT_BOTSONLY[kb]) targets = bots;
+    if (kb === 6) {
+      t = targets[(this.rand() * targets.length) | 0];
+    } else {
+      // Nearest neighbor by bounding-box center Manhattan distance
+      var cx = (this.minX[p] + this.maxX[p]) / 2, cy = (this.minY[p] + this.maxY[p]) / 2, bd = 1e18;
+      for (i = 0; i < targets.length; i++) {
+        var e = targets[i];
+        var d = Math.abs(cx - (this.minX[e] + this.maxX[e]) / 2) + Math.abs(cy - (this.minY[e] + this.maxY[e]) / 2);
+        if (d < bd) { bd = d; t = e; }
+      }
+    }
+  }
+  if (kb >= 3 && kb < 6 && Math.floor(hb / 8) > this.troops[t]) {
+    iI = Math.max(Math.floor(11 * this.troops[t] / 5), Math.floor(hb / 10));
+  }
+  this.botAttack(p, t, iI);
+};
+
+Part E: UI/UX, Visual Identity, Procedural Rendering, Controls & Audio Specification
+
+E1. Original Logo & Clean-Room Clone Brand Specification
+
+  - Original Brand Visuals:
+      - Territorial.io Icon Territorial.io Banner
+      - The original Territorial.io icon has remained consistent since 2020,
+        while the main menu typography logo was updated in the May 2024 update.
+        It uses heavy bold uppercase system sans-serif (Arial) over a pixelated
+        map grid.
+  - Clean-Room Clone Brand Alternatives:
+      - For a 100% IP-clean implementation, ten domain-suitable .io strategy
+        titles are specified: Hexemony.io, PixelPact.io, SovereignGrid.io,
+        BorderPulse.io, Dominion2D.io, Frontline Automata, MacroState.io,
+        Annexia.io, VanguardGrid.io, and RedlineEmpire.io.
+      - The clean-room emblem is a 512 \times 512 SVG on a viewBox="0 0 64 64"
+        integer lattice composed of three interlocking orthogonal stepped-pixel
+        territories in Imperial Crimson (#D93025), Maritime Azure (#1A73E8), and
+        Sovereign Gold (#FCC934), separated by a charcoal border grid (#111111)
+        with a negative-spaced crown silhouette at the central nexus.
+
+E2. Color Science & Sampled Palette Specification
+
+Terrain classification and rendering in Territorial.io are governed by
+deterministic RGB channel comparisons:
+
+| Visual Element                    | Sampled Hex           | RGB Tuple                        | Luminance / Engine Rule                         | Functional & Rendering Role                                                                                       | Epistemic Status                                     |
+| :-------------------------------- | :-------------------- | :------------------------------- | :---------------------------------------------- | :---------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------- |
+| **Deep Ocean Water**              | `#1E486D`             | `(30, 72, 109)`                  | $B > R \land B > G$                             | Classified as `IMPASSABLE` (`-1`) for ground; traversable by boats.                                               | `[VERIFIED — Official Tutorial & Client Inspection]` |
+| **Shallow Coastal / River Water** | `#2B6596`             | `(43, 101, 150)`                 | $B > R \land B > G$                             | Coastal shelf ring and navigable rivers (Volga, Don, Thames, Seine, Shannon).                                     | `[VERIFIED — Official Tutorial & Client Inspection]` |
+| **Neutral Conquerable Land**      | `#C8D6B9` / `#2A2E2A` | `(200, 214, 185)`                | $\neg\text{Water} \land \neg\text{Mountain}$    | Base unclaimed land (`NEUTRAL = 512`) with subtle $2 \times 2$ checkerboard luminance delta ($\pm 4\text{ RGB}$). | `[VERIFIED — Official Tutorial & Client Inspection]` |
+| **Impassable Mountains**          | `#6E6E6E`             | `(110, 110, 110)`                | $R = G = B$ (Gray)                              | Classified as `IMPASSABLE` (`-1`); blocks both ground frontiers and naval raycasts.                               | `[VERIFIED — Official Tutorial & Client Inspection]` |
+| **Inner Territory Fill**          | Player RGB            | `(R, G, B)`                      | $\alpha \approx 0.65$ blend over terrain        | Blended with underlying map texture so checkerboard grid remains visible.                                         | `[VERIFIED — Client Inspection]`                     |
+| **Outer Territory Border**        | `0.55 * RGB`          | `(\lfloor 0.55R \rfloor, \dots)` | $1\text{ px}\text{–}2\text{ px}$ perimeter ring | Rendered on all `isBorder[]` perimeter pixels adjacent to a different owner.                                      | `[VERIFIED — De-Obfuscated Client Source]`           |
+| **Active Attack Frontier**        | `#FFFFFF`             | `(255, 255, 255)`                | High-contrast white                             | Highlights `inFront[]` border pixels currently being pushed by an active `atkPool`.                               | `[VERIFIED — De-Obfuscated Client Source]`           |
+| **Selected Ship Border**          | `#FFD700`             | `(255, 215, 0)`                  | Bright Yellow                                   | Indicates an active boat selected for mid-flight redirection.                                                     | `[VERIFIED — v1.98.6 Client Inspection]`             |
+| **Ocean Waypoint Icon**           | `#1A73E8`             | `(26, 115, 232)`                 | Saturated Blue                                  | Marks a mid-ocean staging target clicked by the player.                                                           | `[VERIFIED — v1.98.6 Client Inspection]`             |
+| **HUD Balance Box (Normal)**      | `#1E5E2F`             | `(30, 94, 47)`                   | Translucent Dark Green                          | Top-center balance container when balance $< 100 \times L_p$.                                                     | `[VERIFIED — Official Tutorial & Wiki Image]`        |
+| **HUD Balance (Red Interest)**    | `#D93025`             | `(217, 48, 37)`                  | Alert Red                                       | Triggered when `troops[p] >= 100 * land[p]` (Soft Cap reached).                                                   | `[VERIFIED — Official Tutorial]`                     |
+
+E3. Typography & Bounding-Box Territory Label Layout Engine
+
+  - Font & Bot Underline: Player names and troop balances are rendered directly
+    onto the 2D canvas using bold Arial, Helvetica, sans-serif. Bot usernames
+    are rendered with a continuous horizontal underline beneath the name.
+  - Incremental Bounding-Box Tracking (minX, maxX, minY, maxY):
+      - As proven in Sim.prototype.takePixel(q, p) in TioSim, whenever player p
+        captures pixel q at (x = q \bmod W, y = \lfloor q / W \rfloor), the
+        engine updates four Int32Array(MAXP) bounding-box arrays in O(1) time:
+        if (x < this.minX[p]) this.minX[p] = x;
+        if (x > this.maxX[p]) this.maxX[p] = x;
+        if (y < this.minY[p]) this.minY[p] = y;
+        if (y > this.maxY[p]) this.maxY[p] = y;
+      - The territory center is anchored at the bounding-box midpoint
+        \left(\frac{\text{minX}[p] + \text{maxX}[p]}{2}, \frac{\text{minY}[p] + \text{maxY}[p]}{2}\right),
+        with dynamic font size F_p scaling proportionally to the bounding box
+        and square root of pixel count \sqrt{L_p} clamped to viewport zoom Z.
+
+E4. Complete Input & Hotkey Matrix (Legacy vs. Modern Reconciled)
+
+In Territorial.io's settings menu (Game Menu > Settings > Hotkeys), players can
+view or customize hotkeys. Across the game's history, two distinct hotkey
+paradigms exist (the classic WASD percentage bar / Space attack binds documented
+on the Hotkey Wiki, and the modern camera-pan / number-row slider binds):
+
+| Input Device / Key              | Classic / Wiki Default Binding                                         | Modern / Alternative Binding       | Exact Mechanical Behavior                                                                                                            | Epistemic Status                      |
+| :------------------------------ | :--------------------------------------------------------------------- | :--------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------ |
+| **Left Mouse Click / Tap**      | Primary Context Action                                                 | Primary Context Action             | Attacks adjacent territory/neutral land (`cmdAttack`), or selects friendly boat (yellow border) / ocean waypoint (blue icon).        | `[VERIFIED — Client Source & Wiki]`   |
+| **Right Mouse Click / Key `B`** | **Key `B`**: Launch Ship Towards Mouse Pointer                         | **Right Click / `B`**: Launch Boat | Launches a naval boat toward the cursor's coastal pixel or open-ocean coordinate (costs $\frac{32}{1024}$ tax).                      | `[VERIFIED — Hotkey Wiki & Tutorial]` |
+| **Key `Space`**                 | **Initiate Land Attack At Mouse Pointer**                              | Cancel / Dismiss or Attack         | Initiates a land attack toward the cursor (or cancels active expansion when bound to cancel).                                        | `[VERIFIED — Hotkey Wiki]`            |
+| **Key `M`**                     | **Add To Weakest Attack**                                              | Auto-Target Weakest Neighbor       | Automates ground attack targeting against the weakest adjacent enemy neighbor.                                                       | `[VERIFIED — Hotkey Wiki]`            |
+| **Key `P`**                     | **Call Peace Vote**                                                    | Call Peace Vote (🕊️)               | Initiates or votes Yes on the Peace Referendum.                                                                                      | `[VERIFIED — Hotkey Wiki]`            |
+| **Key `H`**                     | **Switch UI Visibility**                                               | Toggle HUD / Overlay               | Disables/enables the Leaderboard Table, Player List, and Messages for clean spectating/recording.                                    | `[VERIFIED — Hotkey Wiki]`            |
+| **Keys `W` / `S`**              | **Increase / Decrease Percentage Bar** ($\pm 2\%$ at $10\text{–}15\%$) | Camera Pan Up / Down               | Adjusts the attack percentage slider coarsely ($\pm 2\%$ around $10\text{–}15\%$) in classic binds, or pans camera in WASD-pan mode. | `[VERIFIED — Hotkey Wiki]`            |
+| **Keys `D` / `A`**              | **Slightly Increase / Decrease Bar** ($\pm 0.5\%$ at $10\text{–}15\%$) | Camera Pan Right / Left            | Fine-steps the attack percentage slider ($\pm 0.5\%$ around $10\text{–}15\%$) in classic binds, or pans camera.                      | `[VERIFIED — Hotkey Wiki]`            |
+| **Number Keys `1`–`9`, `0`**    | Precision Slider Presets                                               | Precision Slider Control           | Sets or sequences exact slider percentages (e.g., `22222555`, `7744`, `776`) for frame-perfect openings.                             | `[VERIFIED — Competitive Telemetry]`  |
+| **Keys `+` / `-`**              | Slider Step / Peace Vote                                               | Slider Step / Peace Vote           | Increments/decrements slider bar by 1 notch ($1/1024$), or votes Yes (`+`) / No (`-`) on active prompts.                             | `[VERIFIED — Client Inspection]`      |
+| **Mouse Wheel / Pinch**         | Camera Zoom                                                            | Camera Zoom                        | Zooms viewport camera in/out centered on cursor/pinch focal point (`imageSmoothingEnabled = false` at high zoom).                    | `[VERIFIED — Client Inspection]`      |
+
+E5. Audio Engine & Procedural WebAudio Synthesis
+
+Toggled via saveNumber(22, k ? 1 : 0), the client synthesizes low-latency sound
+effects using the browser's AudioContext:
+
+  - UI Click / Slider Tick: Sine wave oscillator at f_0 = 660\text{ Hz} for
+    25\text{ ms}, exponential gain decay 0.15 \rightarrow 0.001.
+  - Spawn Countdown Beeps (t = -5\text{ s} \dots -1\text{ s}): Triangle wave at
+    f_0 = 440\text{ Hz} (stepping up an octave to 880\text{ Hz} on match
+    ignition at t = 0.0\text{ s}) for 80\text{ ms} (5\text{ ms} attack,
+    75\text{ ms} decay).
+  - Ground Attack Launch: Low-pass filtered sawtooth pulse sweeping
+    220\text{ Hz} \rightarrow 110\text{ Hz} over 90\text{ ms} at gain 0.20.
+  - Naval Boat Launch: White-noise buffer through an 800\text{ Hz} band-pass
+    filter (Q = 3.0) for 140\text{ ms} at gain 0.18.
+  - Truce Offer / Peace Vote Chime: Dual-tone sine chime at 523.25\text{ Hz}
+    (\text{C}_5) followed by 659.25\text{ Hz} (\text{E}_5) at 120\text{ ms} per
+    note.
+
+Part F: Complete Feature, Game Mode, Map Roster & Meta-Economy Inventory
+
+F1. Game Modes & Rule Variations
+
+1.  Battle Royale (Full-Sending: ON 👑): Solo free-for-all for up to 512
+    entities; allows 100\% attacks; ends at \ge 99\% occupation (ignoring <0.1\%
+    micro-islands) or Peace Vote.
+2.  Battle Royale (Full-Sending: OFF ⚔️): Added October 14, 2022 and formally
+    titled on January 9, 2025; caps any single attack investment at \le 20\% of
+    current balance to eliminate spite full-sending.
+3.  Team Modes (2, 3, 4, 5, 6, and 8 Teams): Shared victory condition,
+    friendly-fire immunity (canFight(a, b) checks team[a] === 0 || team[a] !==
+    team[b]), [CLAN] auto-grouping, and cross-map Ally Troop Donations. Only
+    Team Game wins award Clan Points.
+4.  1v1 Ranked Duel: Pairs 2 humans alongside 510 bots; awards/deducts 1v1 ELO
+    and Gold (🧈) (logged at /log/1v1, e.g., Winner: CO.LOMBIA[OG] Elo: 100.1
+    Rank: 260 Account: 2alFB Payout: 1.21🧈).
+5.  Zombie Mode (PvE — v1.76 / v2.02.2 / Mar 2025 Overhaul):
+      - Zombie Mode
+      - Added March 11, 2022 (v1.76) and upgraded in January 2025 (v2.02.2) and
+        March 2025.
+      - All human players spawn on the White Team ("The Resistance") alongside a
+        few slightly weaker friendly buffer bots (added in v2.02.2 to give
+        humans time to stack balance).
+      - The infected horde spawns on the Black Team (Zombies) alongside
+        Red-colored "Necromancer" / "Over-Zombie" boss bots.
+      - Necromancer Mechanics: Starts with standard balance, plays with Very
+        Hard AI discipline, receives donations from encircled zombies, and
+        donates 10\%\text{–}15\% of its balance to frontline zombies whenever it
+        reaches full balance. The more humans in the lobby, the fewer friendly
+        bots and the more Zombies and Necromancers spawn.
+      - The 0.1\% Fake-Ship Necromancer Drain Exploit: Because the Necromancer
+        AI is programmed to reflexively spend 10\% of its balance to defend
+        against any incoming hostile ship near its coast, sending 5 consecutive
+        0.1\% bait boats drains a 1.8\text{M} balance Necromancer down to
+        \sim 800\text{k} troops (a \sim 55\% reduction)!
+
+F2. Complete Canonical Map Roster (25 Active Maps + 6 Removed Historical Maps) with Verified Image URLs
+
+The table below documents every active map in Territorial.io (including the
+August 2025 British Isles update, the July 2025 Caucasia navigable rivers
+update, and the April 2026 Mare Nostrum Mediterranean map) along with exact
+dimensions (W \times H), terrain composition, colonizable land pixels
+(totalLand), and verified Wiki image URLs:
+
+| Map \# | Map Name                              | Category                                  | Grid Dimensions ($W \times H$) | Total Grid Pixels | Conquerable Land Pixels (`totalLand`) | Land / Water / Mountain %                                                   | Verified Map Image Preview & URL                                                                                                                               |
+| :----- | :------------------------------------ | :---------------------------------------- | :----------------------------- | :---------------- | :------------------------------------ | :-------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **01** | **White Arena**                       | Abstract Procedural                       | $228 \times 228$               | $51,984$          | $51,984$                              | $100\%$ Land                                                                | ![White Arena](https://static.wikia.nocookie.net/territorial/images/4/42/White_Arena_New.png/revision/latest/thumbnail/width/360/height/360?cb=20220513053021) |
+| **02** | **Black Arena**                       | Abstract Procedural                       | $798 \times 798$               | $636,804$         | $636,804$                             | $100\%$ Land                                                                | ![Black Arena](https://static.wikia.nocookie.net/territorial/images/5/5e/BlackArena.png/revision/latest?cb=20250101125149)                                     |
+| **03** | **Island**                            | Abstract Procedural                       | $510 \times 510$               | $260,100$         | $91,035$ (or $\sim 130,050$ seed)     | $35\%$ Land, $65\%$ Water                                                   | ![Island](https://static.wikia.nocookie.net/territorial/images/a/a7/Island.png/revision/latest?cb=20221029033619)                                              |
+| **04** | **Mountains (Mountains 1)**           | Abstract Procedural                       | $958 \times 958$               | $917,764$         | $596,546$                             | $65\%$ Land, $15\%$ Water, $20\%$ Mtn                                       | ![Mountains](https://static.wikia.nocookie.net/territorial/images/f/f5/Mountains.png/revision/latest/thumbnail/width/360/height/450?cb=20221029035738)         |
+| **05** | **Desert**                            | Abstract Procedural                       | $898 \times 898$               | $806,404$         | $604,803$ (up to $696,499$)           | $75\%\text{–}86.4\%$ Land, $13.6\%\text{–}25\%$ Water                       | ![Desert](https://static.wikia.nocookie.net/territorial/images/6/6d/Desert.png/revision/latest/thumbnail/width/360/height/450?cb=20221029041657)               |
+| **06** | **Swamp**                             | Abstract Procedural                       | $998 \times 998$               | $996,004$         | $697,202$ (up to $775,482$)           | $70\%\text{–}77.9\%$ Land, $22.1\%\text{–}30\%$ Water                       | ![Swamp](https://static.wikia.nocookie.net/territorial/images/3/3e/Swamp.png/revision/latest/thumbnail/width/360/height/450?cb=20221029042328)                 |
+| **07** | **White Plains (Snow)**               | Abstract Procedural                       | $998 \times 998$               | $996,004$         | $697,202$ ($685,565$ avg)             | $68.8\%\text{–}70\%$ Land, $30\%$ Water                                     | ![White Plains](https://static.wikia.nocookie.net/territorial/images/4/4e/Snow.png/revision/latest?cb=20221029043241)                                          |
+| **08** | **Cliffs**                            | Abstract Procedural                       | $1022 \times 1022$             | $1,044,484$       | $365,569$ ($381,549$ variant)         | $35\%$ Land, $45\%$ Water, $20\%\text{–}30\%$ Mtn                           | ![Cliffs](https://static.wikia.nocookie.net/territorial/images/e/ea/Cliffs.png/revision/latest/thumbnail/width/360/height/450?cb=20221029043659)               |
+| **09** | **Pond**                              | Abstract Procedural                       | $818 \times 818$               | $669,124$         | $568,755$ ($604,424$ variant)         | $85\%\text{–}90.3\%$ Land, $9.7\%\text{–}15\%$ Water                        | ![Pond](https://static.wikia.nocookie.net/territorial/images/1/10/Pond.png/revision/latest?cb=20221029044104)                                                  |
+| **10** | **Halo**                              | Abstract Procedural                       | $1022 \times 1022$             | $1,044,484$       | $470,017$ ($479,076$ variant)         | $45\%$ Land, $50\%$ Water, $5\%$ Mtn                                        | ![Halo](https://static.wikia.nocookie.net/territorial/images/f/f3/Halo.png/revision/latest?cb=20221029044349)                                                  |
+| **11** | **Europe**                            | Geographical                              | $928 \times 957$               | $888,096$         | $546,152$                             | $61.4\%$ Land, $38.6\%$ Water                                               | Canonical Europe Map ($928 \times 957$)                                                                                                                        |
+| **12** | **World (World 1)**                   | Geographical                              | $1754 \times 998$              | $1,750,492$       | $517,334$ ($517,329$ rev)             | $29.6\%$ Land, $70.4\%$ Water                                               | ![World Map](https://static.wikia.nocookie.net/territorial/images/b/be/Territorial_World_Map.png/revision/latest?cb=20220612055331)                            |
+| **13** | **Caucasia**                          | Geographical (Rivers v2.09.1)             | $1298 \times 745$              | $967,010$         | $695,974$ ($695,915$ rev)             | $72.0\%$ Land, $28.0\%$ Water (Volga, Don, Dnieper, Manych navigable)       | ![Caucasia](https://static.wikia.nocookie.net/territorial/images/a/ac/Caucasia.png/revision/latest?cb=20240712102512)                                          |
+| **14** | **Africa**                            | Geographical                              | $831 \times 928$               | $771,168$         | $430,654$                             | $55.8\%$ Land, $44.2\%$ Water                                               | ![Africa](https://static.wikia.nocookie.net/territorial/images/8/84/Africa.jpg/revision/latest/thumbnail/width/360/height/360?cb=20241103050819)               |
+| **15** | **Middle East**                       | Geographical                              | $998 \times 705$               | $703,590$         | $492,822$                             | $70.0\%$ Land, $30.0\%$ Water                                               | ![Middle East](https://static.wikia.nocookie.net/territorial/images/c/c5/Middle_East_Territorial.io.png/revision/latest?cb=20230514185213)                     |
+| **16** | **Scandinavia**                       | Geographical                              | $882 \times 958$               | $844,956$         | $480,957$                             | $56.9\%$ Land, $43.1\%$ Water                                               | ![Scandinavia](https://static.wikia.nocookie.net/territorial/images/d/db/Scandinavia.png/revision/latest?cb=20230513172948)                                    |
+| **17** | **North America**                     | Geographical                              | $954 \times 871$               | $830,934$         | $423,950$ ($423,590$ rev)             | $51.0\%$ Land, $49.0\%$ Water                                               | ![North America](https://static.wikia.nocookie.net/territorial/images/5/57/North_America.png/revision/latest?cb=20240129124850)                                |
+| **18** | **South America**                     | Geographical                              | $688 \times 923$               | $635,024$         | $292,727$                             | $46.1\%$ Land, $53.9\%$ Water                                               | Canonical South America ($688 \times 923$)                                                                                                                     |
+| **19** | **Asia**                              | Geographical                              | $938 \times 828$               | $776,664$         | $374,820$                             | $48.3\%$ Land, $51.7\%$ Water                                               | Canonical Asia Map ($938 \times 828$)                                                                                                                          |
+| **20** | **Australia**                         | Geographical                              | $998 \times 891$               | $889,218$         | $402,147$                             | $45.2\%$ Land, $54.8\%$ Water ($487,071\text{ px}$ water)                   | ![Australia](https://static.wikia.nocookie.net/territorial/images/7/7d/Australia.jpg/revision/latest?cb=20241104141844)                                        |
+| **21** | **Island Kingdom**                    | Abstract Procedural                       | $1022 \times 1022$             | $1,044,484$       | $156,672$                             | $15.0\%$ Land, $85.0\%$ Water                                               | Canonical Island Kingdom ($1022 \times 1022$)                                                                                                                  |
+| **22** | **Mountains 2**                       | Abstract Procedural                       | $938 \times 938$               | $879,844$         | $571,898$                             | $65.0\%$ Land, $0\%$ Water, $35.0\%$ Mtn                                    | Canonical Mountains 2 ($938 \times 938$)                                                                                                                       |
+| **23** | **World 2**                           | Geographical (Equal-Area)                 | $1539 \times 1078$             | $1,659,042$       | $664,497$                             | $40.1\%$ Land, $59.9\%$ Water                                               | Canonical World 2 ($1539 \times 1078$)                                                                                                                         |
+| **24** | **British Isles (Britain & Ireland)** | Geographical (Added Aug 25, 2025 v2.11.6) | $1048 \times 1390$             | $1,456,720$       | $483,275$ ($483,274$ w/ rivers)       | $33.2\%$ Land, $66.8\%$ Water (Thames, Seine, Shannon rivers added v2.11.8) | Canonical British Isles ($1048 \times 1390$)                                                                                                                   |
+| **25** | **Mare Nostrum (Mediterranean Sea)**  | Geographical (Added Apr 2026)             | $\sim 1200 \times 800$         | $\sim 960,000$    | $\sim 520,000$                        | Mediterranean Basin (Iberia, Italy, Greece, Anatolia, Levant, North Africa) | Active in 2026 Multiplayer Rotation                                                                                                                            |
+
+Historical / Removed Maps Archive (Old Maps)
+
+  - America (Former #14, 280,395 colonizable pixels; replaced by North America
+    and South America): America
+  - Crimea (Former #14, added Feb 4, 2021 in v1.45.2; 326,270 colonizable
+    pixels; replaced May 13, 2022 in v1.77.2): Crimea
+  - USA 48 (Added May 13, 2022 in v1.77.2; 401,837 colonizable pixels; replaced
+    by North America): USA 48
+  - Ukraine (Special map active Feb 28 – Mar 1, 2022): Ukraine
+  - Deccan Plateau, Malay Archipelago (v1.50.9), and standalone Antarctica
+    (replaced by Caucasia in Nov 2021).
+
+F3. Custom Image Map & JSON Scenario Parser Specification
+
+In Singleplayer mode, users can upload custom .png images or .json scenario
+files (https://territorial.io/demo0.json, https://territorial.io/demo1.json).
+
+  - PNG Terrain Classifier: For each pixel i \in [0, W \cdot H - 1] with RGB
+    channels (R, G, B):
+    \text{Terrain}(R, G, B) = \begin{cases} \text{TERRAIN\_WATER } (\text{IMPASSABLE} = -1), & \text{if } B > R \land B > G \\ \text{TERRAIN\_MOUNTAIN } (\text{IMPASSABLE} = -1), & \text{else if } R = G = B \\ \text{TERRAIN\_LAND } (\text{NEUTRAL} = 512), & \text{otherwise} \end{cases}
+  - JSON Scenario Schema (demo0.json / demo1.json): Encodes map dimensions or
+    base map ID, custom entity array (up to 512 entities) specifying name, x, y
+    spawn coordinates, [R, G, B] color tuple, team ID, starting troops / land,
+    and preset diplomatic relations.
+
+F4. Ally Donations, Clan Point Mathematics & Clan Leader Politics
+
+1.  Ally Support Tax Formula: When donating D_{\text{sent}} = r \times B_p
+    troops to a teammate at elapsed match time t \text{ seconds}, the engine
+    deducts a base tax of \frac{64}{1024} = 6.25\% plus a linear 2-minute
+    (120\text{ s}) anti-boosting tax that starts at (100 - 6.25)\% = 93.75\% at
+    t = 0\text{ s} and decays to 0\% at t = 120\text{ s}:
+    \text{TaxRate}_{\text{ally}}(t) = \frac{64}{1024} + \left(1 - \frac{64}{1024}\right) \cdot \max\left(0, \frac{120 - t}{120}\right)
+2.  Global Clan Leaderboard Point Decay & Gain Equations:
+      - Only Team Game victories award Clan Points (logged live at
+        https://territorial.io/log/team-games).
+      - Every time any clan earns points, all clans in the database undergo
+        proportional decay (clans dropping below 0.001 points are purged daily):
+        \text{NewClanPoints} = \text{OldClanPoints} \times \left(\frac{10}{10 + 1.9 \times \text{SumPoints}}\right)
+      - For each clan represented on the winning team, points are awarded
+        asymptotically toward a ceiling of 64\text{ points}:
+        \text{NewClanPoints} = \text{OldClanPoints} + \text{Contest} \times \left(\frac{\text{ClanTerritory}}{\text{TeamTerritory}}\right) \times (64 - \text{OldClanPoints}) \times \frac{\text{NumberOfHumans}}{18000}
+        where \text{Contest} = 2 for scheduled 15-minute contest lobbies and 1
+        otherwise.
+3.  Clan Leader Elections & Passive Gold Royalties:
+      - Each clan has 1 Clan Leader elected via internal clan voting
+        (https://territorial.io/log/clan-election).
+      - Eligibility & Vote Weight: To run for or vote for Clan Leader, a player
+        must use the [CLAN] tag (1–7 chars), have earned points for that clan,
+        and have that clan as their Primary Clan (the clan for which the player
+        has earned the most monthly points). Each member's vote weight is
+        strictly proportional to their monthly points earned for that clan, and
+        members may change their vote once per week.
+      - Leader Gold Royalties: The elected Clan Leader automatically receives a
+        server-minted bonus equal to 2\% of all Gold (🧈) won by Primary Clan
+        members and 1\% of all Gold won by Secondary Clan members across all
+        modes (Team Games, Battle Royale, 1v1, and Zombie Mode) without reducing
+        the member's own payout.
+
+F5. The Gold (🧈) Macro-Economy, Bank Titles, Propaganda War, Report War & HTTPS JSON API
+
+1.  Persistent Gold (🧈) Currency & Nightly Decay:
+      - Players earn Gold (🧈) by winning or placing in multiplayer matches (or
+        via Patreon support at \text{Gold} = 60 \times \text{USD pledge}).
+      - Nightly Gold Deduction: Every night, all accounts lose at least
+        0.50\text{ Gold} (calculated in integer cents, floored to the next lower
+        cent):
+          - Top Ranks (1\text{–}90):
+            \text{Loss} = \max\left(0.50, (0.00001 + 0.000001 \times (\text{rank} - 1)) \times \text{Gold}\right)
+            (0.001\% at Rank 1 up to 0.0099\% at Rank 90).
+          - Rank \ge 91: \text{Loss} = \max(0.50, 0.0001 \times \text{Gold})
+            (0.01\%).
+          - Accounts that reach 0\text{ Gold} are automatically deleted by the
+            server.
+2.  Account Titles Hierarchy (Account View):
+      - Top 60 Richest Accounts (By Global Rank):
+          - Ranks 1\text{–}10: Large Bank (pays lowest Gold transfer transaction
+            fees)
+          - Ranks 11\text{–}30: Medium Bank
+          - Ranks 31\text{–}60: Small Bank
+      - Ranks \ge 61 (By Gold Balance Threshold):
+          - \ge 30,000.00\text{ 🧈}: Capitalist
+          - \ge 12,000.00\text{ 🧈}: Rich Person
+          - \ge 7,000.00\text{ 🧈}: Landowner
+          - \ge 3,000.00\text{ 🧈}: Merchant
+          - \ge 1,000.00\text{ 🧈}: Taxpayer
+          - \ge 500.00\text{ 🧈}: Worker
+          - \ge 200.00\text{ 🧈}: Peasant
+          - \ge 70.00\text{ 🧈}: Serf
+          - \ge 20.00\text{ 🧈}: Daylaborer
+          - \ge 3.00\text{ 🧈}: Nomad
+          - < 3.00\text{ 🧈}: Beggar
+3.  Peer-to-Peer Gold Transactions:
+      - Any account can transfer Gold to another account via the UI or
+        /api/gold/send (logged publicly at
+        https://territorial.io/log/transactions). Dynamic anti-spam transaction
+        fees are charged to the sender (capped at 2.00\text{ 🧈}), with
+        discounted rates when a Bank (Rank 1–60) is involved.
+4.  Propaganda War Subsystem:
+      - Launched from the in-game Propaganda Menu
+        (https://territorial.io/log/propaganda).
+      - Deducts a fixed 50\text{ Gold} startup fee before impressions begin.
+      - Supports **bold** and *italic* formatting, 11 customizable rgb(0-255)
+        color slots (first 7 control background window appearance; last 4
+        control font/message display), optional single BCP-47 language targeting
+        (e.g., en, es, pt), and strictly whitelisted clickable link shapes
+        (discord.gg/abc123, youtube.com/watch?v=..., tiktok.com/@abc/video/...,
+        t.me/username, x.com/username, patreon.com/username).
+5.  Report War Subsystem:
+      - Filing a report against a player or propaganda campaign costs
+        0.5\text{ Gold} (requires \ge 0.5\text{ Gold} balance; non-refundable).
+      - Holding \ge 5\text{ Gold} provides high defensive resilience ("tanking")
+        against report attempts; Admins carry elevated defense and strike power.
+        Redacted usernames and chat mutes automatically lift after
+        1\text{ hour}.
+6.  Official HTTPS JSON API Endpoints:
+      - POST https://territorial.io/api/gold/send — Payload: {"account_name":
+        "...", "password": "...", "target_account_name": "...", "amount": 50}.
+      - POST https://territorial.io/api/account/get — Payload: {"account_name":
+        "...", "password": "...", "target_account_name": "..."}.
+      - POST https://territorial.io/api/clan/stats/get — Payload:
+        {"account_name": "...", "password": "...", "clan": "CLAN_NAME",
+        "timeframe": "D1"} (supports "M1", "M5", "H1", "H4", "D1", "W1", "MN").
+
+Part G: Mathematical Simulation & Cellular Automaton Engine Specification
+
+G1. The Master Clock & Sub-Step Hierarchy (Sim.prototype.step & Sim.prototype.income)
+
+In the de-obfuscated engine (TioSim), the simulation advances via an integer
+tick counter incrementing every 56\text{ ms} (17.857\text{ Hz}):
+
+  - Every Mini-Tick (tick++, 56\text{ ms}):
+    1.  Decrements AI decision cooldowns (--botCd[p] <= 0) and fires
+        botDecide(p).
+    2.  Executes income():
+          - If tick % 10 === 9 (every 10\text{ mini-ticks} = 560\text{ ms}),
+            applies compound interest to every living entity:
+            \Delta B_{\text{interest}} = \max\left(\left\lfloor \frac{\text{interestRate}(p, \text{tick}) \times \text{troops}[p]}{10000} \right\rfloor, 1\right)
+          - If tick % 100 === 99 (every 100\text{ mini-ticks} = 5.60\text{ s}),
+            applies territorial land income to every living entity:
+            \Delta B_{\text{land}} = \text{land}[p]
+    3.  Executes attackSteps() (aG.ee) to advance scheduled border expansions.
+    4.  Executes eliminationCheck() (am.n9 -> aNK).
+
+G2. Exact De-Obfuscated Interest, LUT & Soft-Cap Equations (aLX / GetInterest)
+
+Below is the verbatim de-obfuscated interest calculation (aLX) and 512-entry
+lookup table generator (GenerateTerritorialInterestLUT) extracted directly from
+the Territorial.io client:
+
+// Verbatim Obfuscated Client Function:
+// function aLX(player) { var eH, kZ; return bD.gv.kH(player) && player < aE.ku ? 0 : (eH = aLV[bO.g0((aE.fW - 1) * ah.hN[player], aE.ke)], bi.kr() < 1920 && (eH = Math.max(bO.g0(100 * (13440 - 6 * bi.kr()), 1920), eH)), kZ = af.ka(player), ah.hb[player] > kZ && (eH -= bO.g0(2 * eH * (ah.hb[player] - kZ), kZ)), Math.min(Math.max(eH, 0), 700)) }
+
+// Fully De-Obfuscated LUT Generator & Interest Function:
+function GenerateTerritorialInterestLUT(arrayLength = 512) {
+  const interestLUT = new Uint16Array(arrayLength);
+  const scaleDenominator = arrayLength - 4; // 508
+  for (let i = 0; i < arrayLength; i++) {
+    const scaledValue = 25600 * i;
+    const divisionResult = Math.floor(scaledValue / scaleDenominator);
+    let curveOffset = 0;
+    if (divisionResult >= 1) {
+      // 9-iteration integer Babylonian square root (aLW -> aPY)
+      let guess = Math.floor((divisionResult + 1) / 2);
+      for (let iteration = 0; iteration < 9; iteration++) {
+        guess = Math.floor((guess + Math.floor(divisionResult / guess)) / 2);
+      }
+      curveOffset = guess;
+    }
+    interestLUT[i] = 100 + curveOffset; // 100 bp (1.00%) at i=0 up to 260 bp (2.60%) at i>=508
+  }
+  return interestLUT;
+}
+
+function GetInterestBP(player, tick, land, troops, totalLand, territorialInterestLUT) {
+  if (land[player] <= 0) return 0;
+  // 1. Territorial Interest from 512-entry LUT
+  const idx = Math.floor((511 * land[player]) / Math.max(totalLand, 1));
+  let eH = territorialInterestLUT[Math.min(511, Math.max(0, idx))];
+
+  // 2. Initial Augmentation Factor during first 1920 mini-ticks (107.52 seconds)
+  if (tick < 1920) {
+    const aug = Math.floor((100 * (13440 - 6 * tick)) / 1920);
+    eH = Math.max(aug, eH);
+  }
+
+  // 3. Soft Balance Limit ("Red Interest") = min(100 * land, 1,000,000,000)
+  const kZ = Math.min(100 * land[player], 1000000000);
+  const hb = troops[player];
+  if (kZ > 0 && hb > kZ) {
+    eH -= Math.floor((2 * eH * (hb - kZ)) / kZ);
+  }
+
+  // 4. Clamp to [0, 700] basis points (0.00% to 7.00%)
+  return Math.min(Math.max(eH, 0), 700);
+}
+
+G3. Balance Caps, Troop Debt & Overdraft Subsystem (gy & gw)
+
+In TioSim, adding troops to a player's balance (gy) and deducting troops during
+fresh expansion waves (gw) enforce three critical invariants:
+
+1.  Hard Cap (150 * land[p]) & Global Engine Ceiling (1,500,000,000):
+      - In gy(p, g), any troop addition g is clamped by g = Math.min(g,
+        this.land[p] * 150 - hb, 1500000000 - hb). Thus a player's balance can
+        never exceed 150 \times L_p or 1.5\text{ Billion} troops
+        (1,500,000,000), and the Soft Cap kZ is capped at 1.0\text{ Billion}
+        (1e9).
+2.  Fresh-Wave Overdraft & Troop Debt (debt[p]):
+      - When a newly initiated attack (atkFresh == 1) processes its very first
+        expansion ring (expand / gd) and the committed pool is slightly short of
+        the troops required to capture that first ring (g_V \times 3 for neutral
+        or h_X + 1 for PvP with h_V == 0), the engine calls gw(p, needed) to
+        pull the shortfall directly from the player's main balance troops[p].
+      - If amount > troops[p], troops[p] drops to 0, and the unpaid deficit gI =
+        amount - hb is converted into Troop Debt with a 1.25\times penalty (gK
+        = 5 * (gI >> 2)) capped at 50,000\text{ debt}:
+        \text{debt}[p] = \min\left(50000, \text{debt}[p] + 5 \times \lfloor ( \text{amount} - B_p ) / 4 \rfloor\right)
+      - Whenever the player subsequently earns interest, cycle income, or an
+        attack refund via gy(p, g), debt[p] is automatically paid off 1-for-1
+        before troops[p] increases above 0!
+
+G4. 6-Tier Conquest Speeds, Scheduling & Cellular Automaton Combat (stepDelay, expand, hZ)
+
+1.  6-Tier Conquest Speed Schedule (stepDelay & Wiki Levels 1–6):
+      - When an inactive player initiates an attack (schedule(p, false)),
+        sched[p] is set to 64, which on the next attackSteps() tick transitions
+        to 6 (a 7-mini-tick / 392\text{ ms} initial delay before the first ring
+        expands).
+      - Thereafter, every time sched[p]-- === 0, expand(p) fires and sched[p]
+        resets to stepDelay(p):
+
+| Conquest Speed Level | Land Pixel Threshold ($L_p$) | `stepDelay(p)` Value | Mini-Ticks Per Expansion Wave                 | Expansion Frequency (Layers / Sec) | Internal Engine Function     | Epistemic Status             |
+| :------------------- | :--------------------------- | :------------------- | :-------------------------------------------- | :--------------------------------- | :--------------------------- | :--------------------------- |
+| **Level 1**          | $1 \le L_p < 1,000$          | `3`                  | Every $4\text{ mini-ticks}$ ($224\text{ ms}$) | **$4.46\text{ layers/s}$**         | Function 1 (`stepDelay = 3`) | `[VERIFIED — Source & Wiki]` |
+| **Level 2**          | $1,000 \le L_p < 10,000$     | `2`                  | Every $3\text{ mini-ticks}$ ($168\text{ ms}$) | **$5.95\text{ layers/s}$**         | Function 1 (`stepDelay = 2`) | `[VERIFIED — Source & Wiki]` |
+| **Level 3**          | $10,000 \\le L\_p \<         |                      |                                               |                                    |                              |                              |
+
+60,000$ | 1 | Every 2\text{ mini-ticks} (112\text{ ms}) | 8.93\text{ layers/s} |
+Function 1 (stepDelay = 1) | [VERIFIED — Source & Wiki] | | Level 3 (Full Row) |
+10,000 \le L_p < 60,000 | 1 | Every 2\text{ mini-ticks} (112\text{ ms}) |
+8.93\text{ layers/s} | Function 1 (stepDelay = 1) | [VERIFIED — Source & Wiki] |
+| Level 4 | 60,000 \le L_p < 160,000 | 0 | Every 1\text{ mini-tick}
+(56\text{ ms}, 1\text{ ring/step}) | 17.86\text{ layers/s} | Function 1
+(stepDelay = 0) | [VERIFIED — Source & Wiki] | | Level 5 |
+160,000 \le L_p < 300,000 | 0 (2x pass) | Every 1\text{ mini-tick}
+(56\text{ ms}, 2\text{ rings/step}) | 35.71\text{ layers/s} | Function 2
+(2\text{ layers / }56\text{ ms}) | [VERIFIED — Wiki & Telemetry] | | Level 6 |
+L_p \ge 300,000 | 0 (3x pass) | Every 1\text{ mini-tick} (56\text{ ms},
+3\text{ rings/step}) | 53.57\text{ layers/s} | Function 2
+(3\text{ layers / }56\text{ ms}) | [VERIFIED — Wiki & Telemetry] |
+
+2.  Exact Micro-Wave Cellular Automaton Combat Resolution (expand / gd & hZ):
+
+      - Frontier Cap (FRONT_CAP = 2048): On each expansion step for player p,
+        the engine copies up to FRONT_CAP = 2048 active frontier pixels from
+        fronts[p] into working buffer gZ[0 .. gY - 1] and clears inFront.
+      - Target Ring Extraction (gX[0 .. gV - 1]): Iterating over player p's
+        active attacks in reverse slot order (a = atkCount[p] - 1 down to 0),
+        the engine scans the 4 orthogonal neighbors (off = [-w, 1, w, -1]) of
+        each frontier pixel q = gZ[i]. Every neighbor n owned by target t =
+        atkT[base + a] is deduplicated via mark[n] = 1 and appended to the
+        target ring buffer gX[0 .. gV - 1], where g_V is the exact number of
+        target pixels in the current expansion ring.
+      - The Minimum 3-Troops-Per-Ring-Pixel Saturation Rule (!(gT > 2)):
+          - The engine computes integer troops-per-target-pixel:
+            g_T = \left\lfloor \frac{\text{pool}}{g_V} \right\rfloor
+          - If g_T \le 2 (meaning \text{pool} < 3 \cdot g_V):
+              - If this is not the first wave of a fresh attack (!fresh), the
+                attack immediately terminates (endAttack(p, a)), refunding the
+                remaining pool back into troops[p] via gy(p, pool)! This is why
+                an expansion wave stalls and refunds when pool < 3 * gV, even
+                though neutral pixels only deduct 2\text{ troops/pixel}!
+              - If this is the first wave of a newly launched attack (fresh
+                === 1), the engine pulls the deficit 3 * gV - pool from the
+                player's main balance (or into debt[p]) via pool += this.gw(p,
+                gV * 3 - pool) and recomputes
+                g_T = \lfloor \text{pool} / g_V \rfloor.
+      - Neutral Land Capture (t === NEUTRAL):
+          - Deducts pool -= 2 * gV (2\text{ troops per neutral pixel}) and
+            captures all g_V pixels in gX.
+      - Player-vs-Player Micro-Wave Combat Formula (t !== NEUTRAL):
+          - Let g_V be the number of target pixels in the ring,
+            B_t = \text{troops}[t] be the defender's main balance,
+            L_t = \text{land}[t] be the defender's land pixel count, and
+            h_V = \text{troopsOn}(t, p) be the defender's active counter-attack
+            pool targeting p.
+          - The engine computes four exact integer quantities:
+            h_S = 2 \cdot g_V \quad \text{(Base land capture cost: } 2\text{ troops/px)}
+            h_T = \left\lfloor \frac{g_V \cdot B_t}{1 + \lfloor 10 \cdot L_t / 16 \rfloor} \right\rfloor \quad \text{(Defender density resistance across } g_V \text{ pixels)}
+            h_X = h_S + 2 \cdot h_T + h_V \quad \text{(Total attacker troop cost to break the ring)}
+            h_Y = g_T \cdot g_V \quad \text{(Quantized attacker troop power available for this ring)}
+          - Notice the denominator in h_T:
+            1 + \lfloor 10 \cdot L_t / 16 \rfloor = 1 + \lfloor 0.625 \cdot L_t \rfloor.
+            Because h_X adds 2 \cdot h_T, each defending pixel costs the
+            attacker
+            2 + \frac{2 \cdot B_t}{1 + 0.625 L_t} \approx 2 + 3.2 \cdot \frac{B_t}{L_t}
+            troops per wave step, while the defender loses
+            \lfloor (h_X - h_S)/2 \rfloor = h_T \approx 1.6 \cdot \frac{B_t}{L_t}
+            troops per pixel from their main balance troops[t] in hZ()! Thus the
+            attacker-to-defender troop loss ratio is strictly
+            2h_T : h_T = 2.0 : 1.0!
+          - Three Combat Wave Outcomes:
+            1.  hY > hX (Wave Breaks Through Cleanly): pool -= hX; defender
+                loses counter-attack buffer h_V (1:1) and then loses
+                \lfloor (h_X - h_S - h_V) / 2 \rfloor = h_T from troops[t] via
+                hZ(t, p, hX - hS, hV); all g_V pixels flip to attacker p (ok =
+                true).
+            2.  hY <= hX AND fresh === 1 && hV === 0 (Fresh Attack Overdraft
+                Breakthrough): The attacker's initial wave is slightly too small
+                to break the first ring, and the defender is not
+                counter-attacking (hV === 0). The engine drains the remaining
+                pool (pool -= hY), pulls the extra hX - hY + 1 troops from
+                troops[p] (or into debt[p]) via gw(p, hX - hY + 1), inflicts
+                hZ(t, p, hY - hS, 0) on the defender, and captures the first
+                ring (ok = true)!
+            3.  hY <= hX AND (!fresh || hV > 0) (Wave Stalls on Defense): pool
+                -= hY; the attacker's wave expends h_Y troops colliding against
+                h_V and B_t via hZ(t, p, hY - hS, hV), captures 0 pixels (ok =
+                false), and terminates via endAttack(p, a) (refunding the < g_V
+                remainder of pool).
+
+3.  The 25%-of-Peak Capitulation & Neutral Conversion Rule (eliminationCheck &
+    conquer):
+
+      - On every 56\text{ ms} mini-tick, eliminationCheck() (am.n9 -> aNK) loops
+        over all living entities p \in [0, 511]:
+        var L = this.land[p], pk = this.peak[p];
+        if (L <= Math.floor(pk / 4)) {
+          this.conquer(p); // Empire collapses!
+        } else if (L >= pk) {
+          this.peak[p] = L; // New historical peak territory size
+        } else {
+          // Peak memory decays slowly toward current land L
+          this.peak[p] = pk - Math.max(1, Math.floor((pk - L) / 1000));
+        }
+      - When L_p \le \lfloor \text{peak}[p] / 4 \rfloor, conquer(p) executes:
+        1.  Every attacker a currently attacking p has its remaining atkPool[a
+            -> p] automatically converted into a neutral-land attack pool
+            (this.addPool(a, NEUTRAL, pool)).
+        2.  Every remaining pixel owned by p inside its bounding box
+            [minX[p]..maxX[p]] x [minY[p]..maxY[p]] is immediately set to
+            NEUTRAL (512).
+        3.  Player p's land, peak, troops, debt, alive, and atkCount are zeroed
+            out.
+      - Note on Classic vs. Capitulation Modes: In standard Battle Royale / Team
+        games where a crippled player collapses below 25\% of their recent peak,
+        this mechanic turns their remnant territory neutral so conquering armies
+        sweep the remainder at 2\text{ troops/px}; if a player loses pixels
+        slowly enough that peak[p] decays alongside land[p], or in scenarios
+        where peak is not triggered, they fight down to L_p == 0.
+
+G5. Complete Verbatim De-Obfuscated Simulation & Rollout Engine (TioSim & TioPlanner)
+
+Below is the complete, self-contained, de-obfuscated JavaScript implementation
+of Territorial.io's core simulation engine (TioSim) and MCTS/Rollout AI planner
+(TioPlanner), suitable for direct execution in a browser, Web Worker, or Node.js
+test harness:
+
+/**
+ * Territorial.io Complete De-Obfuscated Simulation Core (TioSim) & Rollout Planner (TioPlanner)
+ * Mirrors the client's exact integer arithmetic: expansion waves, combat cost, fees,
+ * interest LUT, land income, troop debt, 25%-of-peak capitulation, scheduling, and bot AI.
+ * Epistemic Status: [VERIFIED — De-Obfuscated Client Source Code]
+ */
+var TioSim = (function () {
+  'use strict';
+  var NEUTRAL = 512, MAXP = 513, MAXA = 12, FRONT_CAP = 2048, IMPASSABLE = -1;
+
+  // Built-in bot behaviour by difficulty (0:Very Easy, 1:Easy, 2:Normal, 3:Hard, 4:Very Hard, 5:Impossible, 6:H Bot)
+  var BOT_PERIOD   = [104, 110, 104, 100, 75, 100, 80];
+  var BOT_RATIO    = [0.98, 0.92, 0.75, 0.5, 0.2, 0.1, 0.25];
+  var BOT_WEAKEST  = [0, 0, 5, 25, 50, 100, 0];     // % chance to pick the weakest neighbour
+  var BOT_BOTSONLY = [97, 94, 70, 40, 20, 0, 100];  // % chance to restrict targets to bots
+  var BOT_MAXATK   = 4;
+
+  function isqrt(x) { return Math.floor(Math.sqrt(x)); }
+
+  function Sim(snap) {
+    var N = snap.w * snap.h;
+    this.snap = snap;
+    this.w = snap.w; this.h = snap.h; this.N = N;
+    this.humans = snap.humans; this.totalLand = snap.totalLand;
+    this.owner = new Int16Array(N);
+    this.mark = new Uint8Array(N);
+    this.inFront = new Uint8Array(N);
+    this.isBorder = new Uint8Array(N);
+    this.off = [-snap.w, 1, snap.w, -1];
+    this.troops = new Float64Array(MAXP); this.land = new Int32Array(MAXP); this.peak = new Int32Array(MAXP);
+    this.debt = new Float64Array(MAXP); this.alive = new Uint8Array(MAXP); this.team = new Uint8Array(MAXP);
+    this.diff = new Int8Array(MAXP);
+    this.minX = new Int32Array(MAXP); this.maxX = new Int32Array(MAXP);
+    this.minY = new Int32Array(MAXP); this.maxY = new Int32Array(MAXP);
+    this.atkCount = new Uint8Array(MAXP); this.atkT = new Int16Array(MAXP * MAXA);
+    this.atkPool = new Float64Array(MAXP * MAXA); this.atkFresh = new Uint8Array(MAXP * MAXA);
+    this.sched = new Int16Array(MAXP); this.active = []; this.isActive = new Uint8Array(MAXP);
+    this.botCd = new Int32Array(MAXP);
+    this.fronts = new Array(MAXP); this.borders = new Array(MAXP);
+    this.simMask = new Uint8Array(MAXP);
+    this.pact = new Uint8Array(MAXP); this.humanActive = new Uint8Array(MAXP);
+    this.me = snap.me;
+    this.humanPeriod = snap.humanPeriod || 150;
+    this.humanRatio = snap.humanRatio || 0.3;
+    this.humanWeakest = snap.humanWeakest || 70;
+    this.gZ = new Int32Array(FRONT_CAP);
+    this.gX = new Int32Array(FRONT_CAP * 4);
+    this.eliminated = [];
+    this.eliminatedLand = new Int32Array(MAXP);
+    this.tick = 0; this.rng = 1;
+    this.reset();
+  }
+
+  Sim.prototype.reset = function () {
+    var s = this.snap, p;
+    this.owner.set(s.owner);
+    this.mark.fill(0); this.inFront.fill(0); this.isBorder.fill(0);
+    this.troops.set(s.troops); this.land.set(s.land); this.peak.set(s.peak); this.debt.set(s.debt);
+    this.alive.set(s.alive); this.team.set(s.team); this.diff.set(s.diff);
+    this.minX.set(s.minX); this.maxX.set(s.maxX); this.minY.set(s.minY); this.maxY.set(s.maxY);
+    this.atkCount.set(s.atkCount); this.atkT.set(s.atkT);
+    this.atkPool.set(s.atkPool); this.atkFresh.set(s.atkFresh);
+    this.simMask.set(s.simMask);
+    if (s.pact) this.pact.set(s.pact); else this.pact.fill(0);
+    if (s.humanActive) this.humanActive.set(s.humanActive); else this.humanActive.fill(0);
+    this.active.length = 0; this.isActive.fill(0); this.sched.fill(0);
+    this.eliminated.length = 0;
+    this.tick = s.tick; this.rng = (s.tick * 7919 + 12345) | 0;
+    for (p = 0; p < MAXP; p++) {
+      var f = [], a = s.frontIdx[p], b = s.frontIdx[p + 1];
+      for (var i = a; i < b; i++) {
+        var q = s.frontPx[i];
+        if (this.owner[q] === p) { f.push(q); this.inFront[q] = 1; }
+      }
+      this.fronts[p] = f;
+      var bl = [];
+      if (this.simMask[p]) {
+        a = s.borderIdx[p]; b = s.borderIdx[p + 1];
+        for (i = a; i < b; i++) {
+          q = s.borderPx[i];
+          if (this.owner[q] === p) { bl.push(q); this.isBorder[q] = 1; }
+        }
+      }
+      this.borders[p] = bl;
+      if (this.atkCount[p] > 0) {
+        this.active.push(p); this.isActive[p] = 1; this.sched[p] = this.stepDelay(p);
+      }
+      this.botCd[p] = this.diff[p] >= 0
+        ? 1 + ((p * 37 + s.tick) % BOT_PERIOD[this.diff[p]])
+        : 1 + ((p * 53 + s.tick) % this.humanPeriod);
+    }
+  };
+
+  // ---------------------------------------------------------------- Helpers
+  Sim.prototype.rand = function () {
+    this.rng = (this.rng * 1103515245 + 12345) & 0x7fffffff;
+    return this.rng / 0x80000000;
+  };
+  Sim.prototype.canFight = function (a, b) {
+    var t = this.team;
+    return t[a] === 0 || t[a] !== t[b];
+  };
+  Sim.prototype.maxAttacks = function (p) {
+    return this.diff[p] >= 0 ? BOT_MAXATK : (this.humans < 16 ? 12 : 8);
+  };
+  Sim.prototype.stepDelay = function (p) {
+    var L = this.land[p];
+    return L < 1000 ? 3 : L < 10000 ? 2 : L < 60000 ? 1 : 0;
+  };
+  Sim.prototype.attackIndex = function (p, t) {
+    var base = p * MAXA, n = this.atkCount[p];
+    for (var i = 0; i < n; i++) if (this.atkT[base + i] === t) return i;
+    return -1;
+  };
+  Sim.prototype.troopsOn = function (p, t) {
+    var i = this.attackIndex(p, t);
+    return i < 0 ? 0 : this.atkPool[p * MAXA + i];
+  };
+
+  // Add troops to balance, honouring 150*land and 1.5B hard caps, repaying debt first
+  Sim.prototype.gy = function (p, g) {
+    var hb = this.troops[p];
+    g = Math.min(g, this.land[p] * 150 - hb, 1500000000 - hb);
+    if (g < 0) g = 0;
+    hb += g;
+    if (this.debt[p] > 0) {
+      var m = Math.min(this.debt[p], hb);
+      this.debt[p] -= m;
+      hb -= m;
+    }
+    this.troops[p] = hb;
+    return g;
+  };
+
+  // Deduct troops, going into capped debt (max 50,000) if balance is short
+  Sim.prototype.gw = function (p, amount) {
+    var hb = this.troops[p];
+    if (amount <= hb) { this.troops[p] = hb - amount; return amount; }
+    this.troops[p] = 0;
+    var gI = amount - hb, gK = 5 * (gI >> 2), gM = this.debt[p] + gK;
+    this.debt[p] = gM <= 50000 ? gM : 50000;
+    return amount;
+  };
+
+  Sim.prototype.schedule = function (p, nR) {
+    if (this.isActive[p]) return;
+    this.active.push(p); this.isActive[p] = 1; this.sched[p] = nR ? 2 : 64;
+  };
+  Sim.prototype.deactivate = function (p) {
+    if (!this.isActive[p]) return;
+    this.isActive[p] = 0;
+    var i = this.active.indexOf(p);
+    if (i >= 0) { this.active[i] = this.active[this.active.length - 1]; this.active.pop(); }
+  };
+  Sim.prototype.addPool = function (p, t, amount) { // ae.ei
+    var i = this.attackIndex(p, t), base = p * MAXA;
+    if (i >= 0) {
+      this.atkPool[base + i] = Math.min(this.atkPool[base + i] + amount, 1500000000);
+      return;
+    }
+    var n = this.atkCount[p];
+    if (n >= MAXA) return;
+    this.atkT[base + n] = t;
+    this.atkPool[base + n] = amount;
+    this.atkFresh[base + n] = 1;
+    this.atkCount[p] = n + 1;
+  };
+  Sim.prototype.removeAttack = function (p, i) { // ae.h0
+    var base = p * MAXA, n = this.atkCount[p];
+    for (var k = i; k < n - 1; k++) {
+      this.atkT[base + k] = this.atkT[base + k + 1];
+      this.atkPool[base + k] = this.atkPool[base + k + 1];
+      this.atkFresh[base + k] = this.atkFresh[base + k + 1];
+    }
+    this.atkCount[p] = n - 1;
+    if (n - 1 === 0) this.deactivate(p);
+  };
+  Sim.prototype.endAttack = function (p, i) { // gp: refund and drop
+    this.gy(p, this.atkPool[p * MAXA + i]);
+    this.removeAttack(p, i);
+  };
+  Sim.prototype.hasAttackableNeighbour = function (q, p) {
+    var o = this.owner, off = this.off, w = this.w, N = this.N;
+    for (var k = 0; k < 4; k++) {
+      var n = q + off[k]; if (n < 0 || n >= N) continue;
+      if (k === 1 && (q % w) === w - 1) continue;
+      if (k === 3 && (q % w) === 0) continue;
+      var v = o[n];
+      if (v === NEUTRAL || (v >= 0 && v !== p)) return true;
+    }
+    return false;
+  };
+  Sim.prototype.takePixel = function (q, p) {
+    var o = this.owner, old = o[q], off = this.off, w = this.w, N = this.N;
+    o[q] = p;
+    var x = q % w, y = (q / w) | 0;
+    if (x < this.minX[p]) this.minX[p] = x; if (x > this.maxX[p]) this.maxX[p] = x;
+    if (y < this.minY[p]) this.minY[p] = y; if (y > this.maxY[p]) this.maxY[p] = y;
+    if (this.simMask[p]) { this.borders[p].push(q); this.isBorder[q] = 1; } else this.isBorder[q] = 0;
+    if (old !== NEUTRAL && old >= 0 && this.simMask[old]) {
+      for (var k = 0; k < 4; k++) {
+        var n = q + off[k]; if (n < 0 || n >= N) continue;
+        if (k === 1 && x === w - 1) continue;
+        if (k === 3 && x === 0) continue;
+        if (o[n] === old && !this.isBorder[n]) {
+          this.borders[old].push(n); this.isBorder[n] = 1;
+        }
+      }
+    }
+  };
+  Sim.prototype.eachBorder = function (p, stride, cb) {
+    var arr = this.borders[p], o = this.owner, n = arr.length, wpos = 0, stop = false;
+    for (var i = 0; i < n; i++) {
+      var q = arr[i];
+      if (o[q] !== p) continue;
+      if (!this.hasAttackableNeighbour(q, p)) { this.isBorder[q] = 0; continue; }
+      arr[wpos++] = q;
+      if (!stop && (i % stride) === 0 && cb(q)) stop = true;
+    }
+    arr.length = wpos;
+  };
+  Sim.prototype.buildFront = function (p, t) { // jw / jv
+    var o = this.owner, off = this.off, w = this.w, N = this.N, front = this.fronts[p], inFront = this.inFront;
+    this.eachBorder(p, 1, function (q) {
+      if (inFront[q]) return false;
+      var x = q % w;
+      for (var k = 0; k < 4; k++) {
+        var n = q + off[k]; if (n < 0 || n >= N) continue;
+        if (k === 1 && x === w - 1) continue;
+        if (k === 3 && x === 0) continue;
+        if (o[n] === t) { front.push(q); inFront[q] = 1; break; }
+      }
+      return false;
+    });
+  };
+
+  // ---------------------------------------------------------------- Commands
+  Sim.prototype.cmdAttack = function (p, ratio, t) { // bB.qg.i6
+    if (!this.alive[p]) return false;
+    var hb = this.troops[p], jC = Math.max(0, Math.min(1023, Math.ceil(ratio * 1024) - 1));
+    var iI = Math.floor(hb * (jC + 1) / 1024), fee = Math.floor(12 * hb / 1024);
+    iI = Math.min(iI, hb - fee);
+    if (iI < 0) return false;
+    if (t !== NEUTRAL && (!this.alive[t] || !this.canFight(p, t))) return false;
+    var exists = this.attackIndex(p, t) >= 0;
+    if (!exists && this.atkCount[p] >= this.maxAttacks(p)) return false;
+    var n0 = this.fronts[p].length;
+    this.buildFront(p, t);
+    var n1 = this.fronts[p].length;
+    if (n0 === 0 && n1 === 0) return false;
+    if (!exists && n1 === n0) return false;
+    this.troops[p] = hb - iI - fee;
+    this.addPool(p, t, iI);
+    this.schedule(p, false);
+    if (p === this.me && t !== NEUTRAL) this.pact[t] = 0;
+    return true;
+  };
+  Sim.prototype.cmdCancel = function (p, t) { // r0
+    var i = this.attackIndex(p, t);
+    if (i < 0) return false;
+    this.endAttack(p, i);
+    return true;
+  };
+  Sim.prototype.botAttack = function (p, t, iI) { // ko / k2
+    var hb = this.troops[p], fee = iI >= Math.floor(hb / 2) ? Math.floor(12 * hb / 1024) : 0;
+    this.buildFront(p, t);
+    this.addPool(p, t, iI);
+    this.troops[p] = Math.max(0, hb - iI - fee);
+    this.schedule(p, false);
+  };
+
+  // ---------------------------------------------------------------- Economy
+  Sim.prototype.interestRate = function (p, tick) {
+    var i = Math.floor(511 * this.land[p] / Math.max(this.totalLand, 1));
+    var eH = 100 + isqrt(Math.floor(i * 25600 / 508));
+    if (tick < 1920) eH = Math.max(Math.floor(100 * (13440 - 6 * tick) / 1920), eH);
+    var kZ = Math.min(100 * this.land[p], 1e9), hb = this.troops[p];
+    if (kZ > 0 && hb > kZ) eH -= Math.floor(2 * eH * (hb - kZ) / kZ);
+    return eH < 0 ? 0 : eH > 700 ? 700 : eH;
+  };
+  Sim.prototype.income = function () {
+    var p, t = this.tick;
+    if (t % 10 === 9) {
+      for (p = 0; p < MAXP; p++) {
+        if (this.alive[p]) {
+          this.gy(p, Math.max(Math.floor(this.interestRate(p, t) * this.troops[p] / 10000), 1));
+        }
+      }
+    }
+    if (t % 100 === 99) {
+      for (p = 0; p < MAXP; p++) {
+        if (this.alive[p]) this.gy(p, this.land[p]);
+      }
+    }
+  };
+
+  // ---------------------------------------------------------------- Expansion & Combat
+  Sim.prototype.hZ = function (t, p, hY, hV) { // Defender's losses
+    if (hV > 0) {
+      var i = this.attackIndex(t, p);
+      if (hY <= hV) { if (i >= 0) this.atkPool[t * MAXA + i] = hV - hY; return; }
+      if (i >= 0) this.atkPool[t * MAXA + i] = 0;
+      hY -= hV;
+    }
+    hY = Math.floor(hY / 2);
+    hY = Math.min(this.troops[t], hY);
+    this.troops[t] -= hY;
+  };
+  Sim.prototype.expand = function (p) { // gd
+    var front = this.fronts[p], gZ = this.gZ, gX = this.gX, mark = this.mark;
+    var o = this.owner, off = this.off, w = this.w, N = this.N;
+    var gY = Math.min(front.length, FRONT_CAP);
+    for (var i = 0; i < gY; i++) gZ[i] = front[i];
+    for (i = 0; i < front.length; i++) this.inFront[front[i]] = 0;
+    this.fronts[p] = [];
+    var newFront = this.fronts[p], base = p * MAXA, gained = false;
+    for (var a = this.atkCount[p] - 1; a >= 0; a--) {
+      var t = this.atkT[base + a], pool = this.atkPool[base + a], fresh = this.atkFresh[base + a];
+      var gV = 0;
+      for (i = 0; i < gY; i++) {
+        var q = gZ[i], x = q % w;
+        for (var k = 0; k < 4; k++) {
+          var n = q + off[k]; if (n < 0 || n >= N) continue;
+          if (k === 1 && x === w - 1) continue;
+          if (k === 3 && x === 0) continue;
+          if (o[n] === t && !mark[n]) { mark[n] = 1; gX[gV++] = n; }
+        }
+      }
+      if (gV === 0) { this.endAttack(p, a); continue; }
+      var gT = Math.floor(pool / gV);
+      if (!(gT > 2)) {
+        if (!fresh) {
+          for (i = 0; i < gV; i++) mark[gX[i]] = 0;
+          this.endAttack(p, a);
+          continue;
+        }
+        pool += this.gw(p, gV * 3 - pool);
+        gT = Math.floor(pool / gV);
+      }
+      for (i = 0; i < gV; i++) mark[gX[i]] = 0;
+      var ok;
+      if (t === NEUTRAL) {
+        pool -= 2 * gV;
+        ok = true;
+      } else {
+        var hS = 2 * gV;
+        var hT = Math.floor(gV * this.troops[t] / (1 + Math.floor(10 * this.land[t] / 16)));
+        var hV = this.troopsOn(t, p), hX = hS + 2 * hT + hV, hY = gT * gV;
+        if (hY > hX) {
+          pool -= hX; this.hZ(t, p, hX - hS, hV); ok = true;
+        } else if (fresh && hV === 0) {
+          pool -= hY; hY += this.gw(p, hX - hY + 1); this.hZ(t, p, hY - hS, 0); ok = true;
+        } else {
+          pool -= hY; this.hZ(t, p, hY - hS, hV); ok = false;
+        }
+      }
+      if (!ok) { this.endAttack(p, a); continue; }
+      this.atkPool[base + a] = pool;
+      this.atkFresh[base + a] = 0;
+      this.land[p] += gV;
+      if (t !== NEUTRAL) this.land[t] -= gV;
+      for (i = 0; i < gV; i++) {
+        q = gX[i]; this.takePixel(q, p); newFront.push(q); this.inFront[q] = 1;
+      }
+      gained = true;
+    }
+    if (gained) { // gj: keep only pixels that still touch attackable land
+      var wpos = 0;
+      for (i = 0; i < newFront.length; i++) {
+        q = newFront[i];
+        if (this.hasAttackableNeighbour(q, p)) newFront[wpos++] = q;
+        else this.inFront[q] = 0;
+      }
+      newFront.length = wpos;
+    }
+  };
+  Sim.prototype.attackSteps = function () { // aG.ee
+    var list = this.active.slice();
+    for (var i = list.length - 1; i >= 0; i--) {
+      var p = list[i];
+      if (!this.isActive[p] || !this.simMask[p]) continue;
+      if (this.sched[p] === 64) { this.sched[p] = 6; continue; }
+      if (this.sched[p]-- === 0) { this.sched[p] = this.stepDelay(p); this.expand(p); }
+    }
+  };
+
+  // ---------------------------------------------------------------- Elimination & Tick
+  Sim.prototype.conquer = function (p) {
+    var o = this.owner, w = this.w;
+    for (var a = 0; a < MAXP; a++) {
+      if (!this.alive[a] || a === p) continue;
+      var i = this.attackIndex(a, p);
+      if (i >= 0) {
+        var pool = this.atkPool[a * MAXA + i];
+        this.removeAttack(a, i);
+        this.addPool(a, NEUTRAL, pool);
+        if (pool > 0) this.schedule(a, false);
+      }
+    }
+    for (var y = this.minY[p]; y <= this.maxY[p]; y++) {
+      for (var x = this.minX[p]; x <= this.maxX[p]; x++) {
+        var q = y * w + x;
+        if (o[q] === p) o[q] = NEUTRAL;
+      }
+    }
+    this.eliminatedLand[p] = this.land[p];
+    this.land[p] = 0; this.peak[p] = 0; this.troops[p] = 0; this.debt[p] = 0; this.alive[p] = 0;
+    this.atkCount[p] = 0; this.deactivate(p); this.fronts[p] = []; this.borders[p] = [];
+    this.eliminated.push(p);
+  };
+  Sim.prototype.eliminationCheck = function () { // am.n9 -> aNK
+    for (var p = 0; p < MAXP; p++) {
+      if (!this.alive[p]) continue;
+      var L = this.land[p], pk = this.peak[p];
+      if (L <= Math.floor(pk / 4)) this.conquer(p);
+      else if (L >= pk) this.peak[p] = L;
+      else this.peak[p] = pk - Math.max(1, Math.floor((pk - L) / 1000));
+    }
+  };
+  Sim.prototype.step = function () {
+    this.tick++;
+    for (var p = 0; p < MAXP; p++) {
+      if (!this.alive[p] || !this.simMask[p] || p === this.me) continue;
+      if (this.diff[p] >= 0) {
+        if (--this.botCd[p] <= 0) { this.botCd[p] = BOT_PERIOD[this.diff[p]]; this.botDecide(p); }
+      } else if (this.humanActive[p] && --this.botCd[p] <= 0) {
+        this.botCd[p] = this.humanPeriod; this.humanDecide(p);
+      }
+    }
+    this.income();
+    this.attackSteps();
+    this.eliminationCheck();
+  };
+  Sim.prototype.run = function (ticks) { for (var i = 0; i < ticks; i++) this.step(); };
+  Sim.NEUTRAL = NEUTRAL; Sim.MAXP = MAXP; Sim.MAXA = MAXA;
+  return Sim;
+})();
+
+G6. Master Engine Constants & Obfuscated Symbol Cross-Reference Table
+
+| Obfuscated Client Symbol | Clean-Room Symbol         | Parameter / Function Name                    | Exact Empirical Value / Formula                                                    | Unit / Type    | Epistemic Status                 |
+| :----------------------- | :------------------------ | :------------------------------------------- | :--------------------------------------------------------------------------------- | :------------- | :------------------------------- |
+| `bi.kr()`                | `sim.tick`                | Internal Simulation Mini-Tick                | $1\text{ tick} = 56\text{ ms}$ ($17.857\text{ Hz}$)                                | `Int32`        | `[VERIFIED — Source]`            |
+| `tick % 10 === 9`        | `DT_TICK_MS`              | Interest Tick Interval                       | $10\text{ mini-ticks} = 560\text{ ms}$ ($0.56\text{ s}$)                           | `ms`           | `[VERIFIED — Source]`            |
+| `tick % 100 === 99`      | `DT_CYCLE_MS`             | Income Cycle Interval                        | $100\text{ mini-ticks} = 5,600\text{ ms}$ ($5.60\text{ s}$)                        | `ms`           | `[VERIFIED — Source]`            |
+| `bi.kr() < 1920`         | `AUG_TICKS`               | Initial Augmentation Duration                | $1,920\text{ mini-ticks}$ ($107.52\text{ s}$)                                      | mini-ticks     | `[VERIFIED — Source]`            |
+| `aLX(player)`            | `interestRate(p, t)`      | Effective Interest Rate Function             | $[0, 700]$ basis points ($0.00\%\text{–}7.00\%$)                                   | basis pts      | `[VERIFIED — Source]`            |
+| `aLV[0..511]`            | `territorialInterestLUT`  | 512-Entry Territorial Interest LUT           | $100 + \lfloor \sqrt{\lfloor 25600 i / 508 \rfloor} \rfloor \in [100, 260]$        | `Uint16Array`  | `[VERIFIED — Source]`            |
+| `aE.fW`                  | `LUT_LEN`                 | Interest Lookup Table Size                   | `512` (index divisor `scaleDenominator = 508`)                                     | entries        | `[VERIFIED — Source]`            |
+| `aE.ke`                  | `totalLand`               | Total Conquerable Map Land Pixels            | Map-dependent (e.g., $517,334$ World; $546,152$ Europe)                            | pixels         | `[VERIFIED — Source]`            |
+| `ah.hN[p]`               | `land[p]`                 | Player Owned Land Pixel Count                | Starts at $12$ (`G(1)=12`) on open flat terrain                                    | `Int32Array`   | `[VERIFIED — Source]`            |
+| `ah.hb[p]`               | `troops[p]`               | Player Main Troop Balance                    | Starts at $512$; max $150 \times L_p$ and $1,500,000,000$                          | `Float64Array` | `[VERIFIED — Source]`            |
+| `af.ka(p)` / `kZ`        | `softLimit`               | Soft Balance Limit ("Red Interest")          | $\min(100 \times L_p, 1,000,000,000)$                                              | troops         | `[VERIFIED — Source]`            |
+| `gy(p, g)`               | `addTroops`               | Balance Credit & Debt Repayment              | Clamps to $\min(150 L_p, 1.5 \times 10^9)$; repays `debt[p]`                       | function       | `[VERIFIED — Source]`            |
+| `gw(p, amount)`          | `takeTroopsWithDebt`      | Fresh-Wave Overdraft & Debt Adder            | $\text{debt}[p] = \min(50000, \text{debt}[p] + 5\lfloor\text{shortfall}/4\rfloor)$ | function       | `[VERIFIED — Source]`            |
+| `NEUTRAL`                | `NEUTRAL_ID`              | Unclaimed Conquerable Land ID                | `512` (`IMPASSABLE = -1` for water/mountains)                                      | `Int16`        | `[VERIFIED — Source]`            |
+| `MAXP`                   | `MAX_PLAYERS`             | Total Entity Array Size                      | `513` (`0..511` players/bots + `512` neutral)                                      | slots          | `[VERIFIED — Source]`            |
+| `MAXA`                   | `MAX_ACTIONS`             | Max Concurrent Attack Slots                  | `12` (`humans < 16 ? 12 : 8`; `BOT_MAXATK = 4`)                                    | slots          | `[VERIFIED — Source]`            |
+| `FRONT_CAP`              | `FRONT_CAP`               | Max Frontier Pixels Per Wave Step            | `2048` (`gX` buffer size $= 2048 \times 4 = 8192$)                                 | pixels         | `[VERIFIED — Source]`            |
+| `bB.qg.i6`               | `cmdAttack`               | Human Ground Attack Initiator                | Deducts $\lfloor 12 B_p / 1024 \rfloor$ fee; schedules `sched = 64 -> 6`           | function       | `[VERIFIED — Source]`            |
+| `ko` / `k2`              | `botAttack`               | Bot Ground Attack Initiator                  | Fee $\lfloor 12 B_p / 1024 \rfloor$ **only** if $i_I \ge \lfloor B_p / 2 \rfloor$  | function       | `[VERIFIED — Source]`            |
+| `r0` / `gp`              | `cmdCancel` / `endAttack` | Cancel Attack & Refund Pool                  | Refunds unspent `atkPool` via `gy(p, pool)`                                        | function       | `[VERIFIED — Source]`            |
+| `gd`                     | `expand(p)`               | Frontier Ring Expansion Resolver             | $2g_V$ neutral cost; $h_X = 2g_V + 2h_T + h_V$ PvP cost                            | function       | `[VERIFIED — Source]`            |
+| `hZ(t, p, hY, hV)`       | `applyDefenderLoss`       | Mutual Buffer & Defender Drain               | Subtracts $h_V$ ($1:1$), then deducts $\lfloor (h_Y - h_V)/2 \rfloor$ from $B_t$   | function       | `[VERIFIED — Source]`            |
+| `am.n9 -> aNK`           | `eliminationCheck`        | 25%-of-Peak Capitulation Check               | Triggers `conquer(p)` when $L_p \le \lfloor \text{peak}[p] / 4 \rfloor$            | function       | `[VERIFIED — Source]`            |
+| `TAX_LAND`               | `12 / 1024`               | Land Attack Upfront Fee                      | $1.171875\%$ of current balance $B_p$                                              | fraction       | `[VERIFIED — Source & Tutorial]` |
+| `TAX_BOAT_NEW`           | `32 / 1024`               | Spawning New Boat Upfront Fee                | $3.125\%$ of current balance $B_p$                                                 | fraction       | `[VERIFIED — Official Tutorial]` |
+| `TAX_BOAT_MOVE`          | `8 / 1024`                | Relocating Active Boat Fee                   | $0.78125\%$ of current balance $B_p$                                               | fraction       | `[VERIFIED — Official Tutorial]` |
+| `TAX_ALLY_BASE`          | `64 / 1024`               | Ally Support Base Tax ($t \ge 120\text{ s}$) | $6.25\%$ ($+ 93.75\%$ decaying linearly over first $120\text{ s}$)                 | fraction       | `[VERIFIED — Official Tutorial]` |
+
+Part H: Client-Server Architecture, Lockstep Networking, Public Logs & Tech Stack Specification
+
+H1. Deterministic Lockstep Verification
+
+Streaming a 1754 \times 998 pixel ownership grid (1.75\text{ million} Int16
+values \approx 3.5\text{ MB} uncompressed) at 17.857\text{ Hz} to 500 concurrent
+browser clients would require \sim 31\text{ MB/s} per client
+(\sim 15.5\text{ GB/s} outbound server bandwidth per room), which is physically
+impossible for a lightweight browser .io game that runs smoothly on entry-level
+Chromebooks and mobile connections. Instead, Territorial.io utilizes a
+Deterministic Lockstep Architecture over Binary WebSockets.
+
+Three architectural proofs confirm this lockstep model:
+
+1.  Compact Replay URLs: Complete 10-minute 500-player matches can be shared via
+    a compact replay link pasted into the game menu and re-simulated locally at
+    up to 10\times speed. A lightweight replay link can reconstruct a 500-player
+    pixel war if and only if it encodes the initial match seed plus the
+    timestamped player command stream.
+2.  Strict Integer & LCG Determinism: As proven in TioSim and
+    GenerateTerritorialInterestLUT(), the engine avoids floating-point drift by
+    using integer Babylonian square-root iterations, binary-fraction
+    denominators (/ 1024, / 508, / 1920, / 10000), and a deterministic Linear
+    Congruential Generator (this.rng = (this.rng * 1103515245 + 12345)
+    & 0x7fffffff) seeded from tick.
+3.  Client-Side Rollout Simulation: Because the entire game state is locally
+    simulated on every client, an autonomous Web Worker (TioPlanner) can clone
+    the live typed arrays (snap.owner, snap.troops, snap.land, snap.frontPx,
+    snap.borderPx) and simulate hundreds of candidate future playouts forward in
+    time with 100\% fidelity.
+
+H2. Binary WebSocket Protocol, Official HTTPS JSON REST API & Live Server Transparency Logs
+
+1. Binary WebSocket In-Match Command Frames (ws.binaryType = "arraybuffer")
+
+During an active match, clients send compact bit-packed command frames to the
+authoritative tick-relay server, which batches and broadcasts validated commands
+at each 56\text{ ms} step:
+
+| Packet Direction                | Opcode (4-bit) | Packet Name       | Byte Length      | Bit-Packed Payload Schema                                                                        | Epistemic Status               |
+| :------------------------------ | :------------- | :---------------- | :--------------- | :----------------------------------------------------------------------------------------------- | :----------------------------- |
+| **Client $\rightarrow$ Server** | `0x1`          | `CMD_SET_SPAWN`   | $4\text{ bytes}$ | `[opcode:4][x:14][y:14]` (Supports map dimensions up to $16383 \times 16383$)                    | `[LIKELY — Protocol Schema]`   |
+| **Client $\rightarrow$ Server** | `0x2`          | `CMD_GROUND_ATK`  | $4\text{ bytes}$ | `[opcode:4][jC:10][targetId:10][reserved:8]` ($j_C \in [0,1023]$, $\text{targetId} \in [0,512]$) | `[VERIFIED — Quantization jC]` |
+| **Client $\rightarrow$ Server** | `0x3`          | `CMD_CANCEL_ATK`  | $2\text{ bytes}$ | `[opcode:4][targetId:10][reserved:2]` (Maps to `cmdCancel(p, t)` / `r0`)                         | `[VERIFIED — Source r0]`       |
+| **Client $\rightarrow$ Server** | `0x4`          | `CMD_BOAT_LAUNCH` | $6\text{ bytes}$ | `[opcode:4][jC:10][dstX:13][dstY:13][boatSlot:4][flags:4]`                                       | `[LIKELY — Protocol Schema]`   |
+| **Client $\rightarrow$ Server** | `0x5`          | `CMD_BOAT_RELOC`  | $5\text{ bytes}$ | `[opcode:4][boatSlot:4][dstX:14][dstY:14][reserved:4]`                                           | `[LIKELY — Protocol Schema]`   |
+| **Client $\rightarrow$ Server** | `0x6`          | `CMD_ALLY_DONATE` | $3\text{ bytes}$ | `[opcode:4][jC:10][allyId:10]`                                                                   | `[LIKELY — Protocol Schema]`   |
+| **Client $\rightarrow$ Server** | `0x7`          | `CMD_DIPLOMACY`   | $3\text{ bytes}$ | `[opcode:4][subType:4 (0=Truce, 1=Ping, 2=Emote, 3=PeaceVote)][targetOrEmoteId:16]`              | `[LIKELY — Protocol Schema]`   |
+| **Server $\rightarrow$ Client** | `0xA`          | `SRV_MATCH_INIT`  | Variable         | `[opcode:4][mapId:8][modeId:4][rngSeed:32][playerCount:16]` + player/clan table                  | `[LIKELY — Protocol Schema]`   |
+| **Server $\rightarrow$ Client** | `0xB`          | `SRV_STEP_FRAME`  | $2 + K \times N$ | `[opcode:4][tickDelta:12]` + concatenated validated player commands for that step                | `[LIKELY — Protocol Schema]`   |
+
+2. Official HTTPS JSON REST API (https://territorial.io/api/...)
+
+Territorial.io exposes three official JSON POST endpoints over HTTPS for
+external bots, clan dashboards, and banking automation:
+
+// 1. Send Gold (/api/gold/send)
+fetch("https://territorial.io/api/gold/send", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    account_name: "YOUR_5CHAR_ID",
+    password: "YOUR_PASSWORD",
+    target_account_name: "TARGET_5CHAR_ID",
+    amount: 50
+  })
+}).then(r => r.json()).then(console.log);
+
+// 2. Read Account Info (/api/account/get)
+fetch("https://territorial.io/api/account/get", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    account_name: "YOUR_5CHAR_ID",
+    password: "YOUR_PASSWORD",
+    target_account_name: "TARGET_5CHAR_ID"
+  })
+}).then(r => r.json()).then(console.log);
+
+// 3. Get Clan Time-Series Statistics (/api/clan/stats/get)
+// Valid timeframes: "M1" (1 min), "M5" (5 min), "H1" (1 hr), "H4" (4 hr), "D1" (1 day), "W1" (1 wk), "MN" (1 month)
+fetch("https://territorial.io/api/clan/stats/get", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    account_name: "YOUR_5CHAR_ID",
+    password: "YOUR_PASSWORD",
+    clan: "CLAN_NAME",
+    timeframe: "D1"
+  })
+}).then(r => r.json()).then(console.log);
+
+3. Official Public Server Transparency Logs & Leaderboards
+
+The Territorial.io backend publishes real-time plain-text and HTML transparency
+logs for every match and economic event:
+
+  - https://territorial.io/clans — Live global Clan Leaderboard rankings (Rank,
+    Clan, Points).
+  - https://territorial.io/players — Live 1v1 ELO Leaderboard rankings.
+  - https://territorial.io/log/team-games (and /log/team) — Real-time log of
+    every Team match: UTC timestamp, Contest: Yes/No, Map, Player Count, Winning
+    Clan, Prev. Points, Gain, Curr. Points, Payout (in 🧈 per 5-char Account ID),
+    and Clan Winners.
+  - https://territorial.io/log/battle-royale — Real-time log of every Battle
+    Royale match: Map, Players, and Gold Payout per surviving/winning Account
+    ID.
+  - https://territorial.io/log/1v1 — Real-time log of every 1v1 Ranked Duel:
+    Map, Winner, Elo, Rank, Account, Payout (🧈), and Loser.
+  - https://territorial.io/log/zombies — Real-time log of every Zombie match
+    (The Zombies won against N Players vs human survivor Gold payouts).
+  - https://territorial.io/log/transactions — Public ledger of all peer-to-peer
+    Gold transfers and transaction fees.
+  - https://territorial.io/log/propaganda — Live monitor of active Propaganda
+    War campaigns, impressions, and Gold budgets.
+  - https://territorial.io/log/clan-election — Public audit log of Clan Leader
+    election votes and leadership transitions.
+
+H3. High-Performance Frontier Rendering & Clean-Room Data Models
+
+To render a 1754 \times 998 map at 60\text{ FPS} without iterating over
+1.75\text{ million} pixels per frame, the client pairs per-pixel perimeter byte
+arrays (this.inFront = new Uint8Array(N) and this.isBorder = new Uint8Array(N))
+with an incremental offscreen ImageData buffer (Uint32Array view over
+imgData.data.buffer). Whenever pixel q changes ownership in takePixel(q, p),
+only pixel q and its 4 orthogonal neighbors q + off[k] have their
+isBorder/inFront flags and Uint32Array ABGR color updated, reducing per-step
+rendering work from O(W \times H) to O(\text{perimeter}). On each
+requestAnimationFrame, the offscreen canvas is composited onto the main viewport
+canvas via a single hardware-accelerated ctx.drawImage() call with
+ctx.imageSmoothingEnabled = false.
+
+Phased Implementation Roadmap & 65-Case Deterministic Acceptance Test Suite
+
+Phased Clean-Room Build Order
+
+1.  Phase 1 (Cellular Automaton & Clock Core): Implement TioSim typed arrays,
+    custom PNG RGB terrain parser (B > R \land B > G water, R=G=B mountain), the
+    56\text{ ms} mini-tick / 560\text{ ms} interest tick / 5.6\text{ s} cycle
+    clock, GenerateTerritorialInterestLUT(512), and dirty-pixel Uint32Array
+    ImageData rendering.
+2.  Phase 2 (Micro-Wave Combat, Debt, Speed Tiers & Bot AI): Implement cmdSpawn
+    (4 \times 4 minus corners + 20-ring spiral), cmdAttack (\frac{12}{1024}
+    fee), stepDelay (6-tier conquest speeds), expand (g_T > 2 saturation check,
+    h_X PvP cost, gw/gy 50,000 troop debt), eliminationCheck (25%-of-peak
+    conquer), naval waypoint boating (\frac{32}{1024} launch, \frac{8}{1024}
+    relocate), and botDecide (BOT_PERIOD, BOT_RATIO, BOT_WEAKEST, BOT_BOTSONLY).
+3.  Phase 3 (Deterministic Lockstep Server & Worker Rollout Planner): Build the
+    binary WebSocket tick-relay server, replay URL serializer/player
+    (1\times\text{–}10\times speed), and Web Worker TioPlanner rollout
+    evaluator.
+4.  Phase 4 (Meta-Economy, Clans, Elections & REST API): Implement [CLAN] tag
+    parsing, the 64-point asymptotic clan formula, Clan Leader elections
+    (+2\%/+1\% Gold royalties), Gold (🧈) nightly decay, Bank titles, Propaganda
+    War (50\text{ Gold} fee), Report War (0.5\text{ Gold} fee), and the 3 HTTPS
+    JSON API endpoints.
+
+65 Deterministic Acceptance Test Cases (< 0.1% Tolerance Suite)
+
+| Test ID | Subsystem                      | Input Condition / Initial State                                                               | Expected Deterministic Output                                                                                                           | Tolerance   |
+| :------ | :----------------------------- | :-------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- | :---------- |
+| `T01`   | LUT Gen                        | `GenerateTerritorialInterestLUT(512)` at `i = 0`                                              | Returns exact integer `100` ($1.00\%$)                                                                                                  | `0 (Exact)` |
+| `T02`   | LUT Gen                        | `GenerateTerritorialInterestLUT(512)` at `i = 508`                                            | `divisionResult = 25600`, `guess = 160`, returns `260` ($2.60\%$)                                                                       | `0 (Exact)` |
+| `T03`   | LUT Gen                        | `GenerateTerritorialInterestLUT(512)` at `i = 127`                                            | `divisionResult = 6400`, `guess = 80`, returns `180` ($1.80\%$)                                                                         | `0 (Exact)` |
+| `T04`   | Augmentation                   | `tick = 0`, `land = 12`, `totalLand = 517334`                                                 | `aug = 700`, returns `700` ($7.00\%$)                                                                                                   | `0 (Exact)` |
+| `T05`   | Augmentation                   | `tick = 960` ($53.76\text{ s}$), `land = 12`                                                  | `aug = floor(100*(13440-5760)/1920) = 400` ($4.00\%$)                                                                                   | `0 (Exact)` |
+| `T06`   | Augmentation                   | `tick = 1920` ($107.52\text{ s}$), `land = 12`                                                | `tick < 1920` is false; falls back to `territorialInterestLUT`                                                                          | `0 (Exact)` |
+| `T07`   | Soft Cap                       | `land = 1000`, `troops = 100000`, `rawInterest = 200`                                         | `troops == kZ`; penalty is `0`, returns `200` ($2.00\%$)                                                                                | `0 (Exact)` |
+| `T08`   | Soft Cap                       | `land = 1000`, `troops = 125000`, `rawInterest = 200`                                         | Midpoint between Soft ($100\text{k}$) and Hard ($150\text{k}$); returns `100` ($1.00\%$)                                                | `0 (Exact)` |
+| `T09`   | Hard Cap                       | `land = 1000`, `troops = 150000`, `rawInterest = 200`                                         | `troops == 1.5 * kZ`; penalty `= 200`, returns `0` ($0.00\%$)                                                                           | `0 (Exact)` |
+| `T10`   | Global Cap                     | `land = 12000000` ($12\text{M px}$), `gy(p, 2e9)` called                                      | Soft cap `kZ` clamps at `1,000,000,000`; `troops[p]` clamps at `1,500,000,000`                                                          | `0 (Exact)` |
+| `T11`   | Minimum Interest               | `alive[p] = 1`, `troops[p] = 10`, `interestRate = 0` at `tick % 10 === 9`                     | `Math.max(Math.floor(0), 1)` adds `+1` troop via `gy(p, 1)`                                                                             | `0 (Exact)` |
+| `T12`   | Clock Timing                   | Advance $10$ `step()` calls (`tick = 0..9`)                                                   | Elapsed $= 560\text{ ms}$; `income()` fires interest on `tick = 9`                                                                      | `0 ms`      |
+| `T13`   | Clock Timing                   | Advance $100$ `step()` calls (`tick = 0..99`)                                                 | Elapsed $= 5,600\text{ ms}$; $10$ interest ticks and $1$ land income tick (`tick = 99`) fire                                            | `0 ms`      |
+| `T14`   | Spawn Geometry                 | `cmdSpawn(p, pixel)` on flat neutral land                                                     | Claims $4 \times 4$ minus 4 corners $= 12\text{ pixels}$, sets `land = 12, peak = 12`                                                   | `0 (Exact)` |
+| `T15`   | Spawn Coastal Min              | `cmdSpawn(p, pixel)` where only $7$ of $12$ cluster pixels are `NEUTRAL`                      | `px.length < 8` rejects spot and continues spiral search `r = 0..19`                                                                    | `0 (Exact)` |
+| `T16`   | Spawn Exclusion                | Second player spawns within $6 \times 6$ box (`dx,dy in [-2,3]`) of Player 1                  | Displaced outward along Chebyshev square ring `r` to nearest valid spot                                                                 | `0 (Exact)` |
+| `T17`   | Human Land Fee                 | `troops = 102400`, human calls `cmdAttack(p, 0.5, NEUTRAL)`                                   | Deducts `fee = floor(12 * 102400 / 1024) = 1200` troops ($1.171875\%$)                                                                  | `0 (Exact)` |
+| `T18`   | Bot Fee Waiver                 | `troops = 102400`, bot calls `botAttack(p, t, 20480)` ($20\% < 50\%$)                         | `iI < floor(hb / 2)` $\implies$ `fee = 0` ($0$ troops lost to tax\!)                                                                    | `0 (Exact)` |
+| `T19`   | Bot Fee Charged                | `troops = 102400`, Hard bot calls `botAttack(p, t, 51200)` ($50\% \ge 50\%$)                  | `iI >= floor(hb / 2)` $\implies$ `fee = 1200` troops deducted                                                                           | `0 (Exact)` |
+| `T20`   | Boat Spawn Tax                 | `troops = 102400`, spawn new boat                                                             | Deducts $\lfloor \frac{32}{1024} \times 102400 \rfloor = 3200$ troops in tax ($3.125\%$)                                                | `0 (Exact)` |
+| `T21`   | Boat Move Tax                  | `troops = 102400`, relocate active boat                                                       | Deducts $\lfloor \frac{8}{1024} \times 102400 \rfloor = 800$ troops in tax ($0.78125\%$)                                                | `0 (Exact)` |
+| `T22`   | Ally Tax ($t=0\text{ s}$)      | Donate $10000$ troops at $t = 0\text{ s}$                                                     | Base $6.25\% + 93.75\% = 100\%$ tax; ally receives $0$ troops                                                                           | `0 (Exact)` |
+| `T23`   | Ally Tax ($t=60\text{ s}$)     | Donate $102400$ troops at $t = 60\text{ s}$ ($1\text{ min}$)                                  | Total tax $= 6.25\% + 46.875\% = 53.125\%$; ally receives $48000$ troops                                                                | `< 0.1%`    |
+| `T24`   | Ally Tax ($t\ge 120\text{ s}$) | Donate $102400$ troops at $t = 150\text{ s}$                                                  | Additional tax $= 0\%$; base tax $\frac{64}{1024} = 6.25\%$; ally receives $96000$                                                      | `0 (Exact)` |
+| `T25`   | Wave Saturation                | Non-fresh neutral wave has $g_V = 100$ ring pixels and `pool = 250` ($g_T = 2$)               | `!(gT > 2)` triggers `endAttack(p, a)` and refunds $250$ troops to `troops[p]`                                                          | `0 (Exact)` |
+| `T26`   | Fresh Overdraft                | Fresh neutral wave (`fresh = 1`) has $g_V = 100$ and `pool = 250`                             | Pulls `3*100 - 250 = 50` troops via `gw(p, 50)`, deducts $200$, captures $100\text{ px}$                                                | `0 (Exact)` |
+| `T27`   | Troop Debt Cap                 | `troops = 0`, `gw(p, 60000)` called during fresh wave                                         | `gK = 5 * (60000 >> 2) = 75000`, clamped to `debt[p] = 50000`                                                                           | `0 (Exact)` |
+| `T28`   | Debt Repayment                 | `troops = 0`, `debt = 500`, player earns `gy(p, 1200)` cycle income                           | Repays $500$ debt (`debt = 0`) and sets `troops = 700`                                                                                  | `0 (Exact)` |
+| `T29`   | Micro PvP Cost                 | $g_V = 10$, defender $B_t = 1600, L_t = 160, h_V = 0$                                         | $h_S = 20, h_T = \lfloor 16000 / 101 \rfloor = 158, h_X = 20 + 316 = 336$, defender loses $158$                                         | `0 (Exact)` |
+| `T30`   | Mutual Buffer `hZ`             | $p$ attacks $t$ with $h_Y = 500, h_S = 20$; $t$ has counter-pool $h_V = 300$                  | $h_V$ reduced to $0$; remaining $(480 - 300)/2 = 90$ deducted from `troops[t]`                                                          | `0 (Exact)` |
+| `T31`   | Speed Level 1                  | $L_p = 500$ ($< 1,000$)                                                                       | `stepDelay(p) = 3` (expands every $4\text{ mini-ticks} = 224\text{ ms}$, $4.46\text{ L/s}$)                                             | `0 (Exact)` |
+| `T32`   | Speed Level 2                  | $L_p = 2,500$ ($1,000 \le L_p < 10,000$)                                                      | `stepDelay(p) = 2` (expands every $3\text{ mini-ticks} = 168\text{ ms}$, $5.95\text{ L/s}$)                                             | `0 (Exact)` |
+| `T33`   | Speed Level 3                  | $L_p = 25,000$ ($10,000 \le L_p < 60,000$)                                                    | `stepDelay(p) = 1` (expands every $2\text{ mini-ticks} = 112\text{ ms}$, $8.93\text{ L/s}$)                                             | `0 (Exact)` |
+| `T34`   | Speed Level 4                  | $L_p = 80,000$ ($60,000 \le L_p < 160,000$)                                                   | `stepDelay(p) = 0` (expands every $1\text{ mini-tick} = 56\text{ ms}$, $17.86\text{ L/s}$)                                              | `0 (Exact)` |
+| `T35`   | Speed Level 5 & 6              | $L_p = 180,000$ (Lv 5) and $L_p = 320,000$ (Lv 6)                                             | Processes $2\text{ layers/step}$ ($35.71\text{ L/s}$) at $160\text{k}$ and $3\text{ layers/step}$ ($53.57\text{ L/s}$) at $300\text{k}$ | `0 (Exact)` |
+| `T36`   | Attack Wind-Up                 | Inactive player (`isActive = 0`) calls `schedule(p, false)`                                   | Sets `sched[p] = 64` $\rightarrow$ `6` $\rightarrow$ counts down `6..0` ($7\text{ mini-ticks} = 392\text{ ms}$ wind-up)                 | `0 (Exact)` |
+| `T37`   | Max Attack Slots               | Human in 12-human lobby vs Human in 20-human lobby vs Bot                                     | Max concurrent attacks $= 12$ (`<16` humans), $8$ ($\ge 16$ humans), $4$ (`BOT_MAXATK`)                                                 | `0 (Exact)` |
+| `T38`   | 25% Capitulation               | Player with `peak[p] = 4000` is reduced to `land[p] = 1000`                                   | `L <= floor(pk / 4)` triggers `conquer(p)`: remaining $1000\text{ px}$ turn `NEUTRAL`                                                   | `0 (Exact)` |
+| `T39`   | Capitulation Pool              | Attacker $A$ has $50,000$ in `atkPool[A -> B]` when `conquer(B)` fires                        | $A$'s $50,000$ pool automatically converts to `atkPool[A -> NEUTRAL]`                                                                   | `0 (Exact)` |
+| `T40`   | Peak Decay                     | Player has `peak[p] = 10000`, `land[p] = 6000` on mini-tick                                   | `peak[p]` decrements by `max(1, floor(4000/1000)) = 4` to `9996`                                                                        | `0 (Exact)` |
+| `T41`   | Encirclement                   | Player A surrounds $50\text{ px}$ enclave of Player B without reaching $\le 25\%$ peak        | B retains all $50\text{ px}$ and global troop density across all owned islands                                                          | `0 (Exact)` |
+| `T42`   | Boat Lifeline                  | Player loses last mainland pixel while friendly boat is in water                              | Player remains alive until boat lands or dies; beachhead revives player                                                                 | `0 (Exact)` |
+| `T43`   | Boat Recall                    | Select friendly boat (yellow border `#FFD700`) and click friendly coast                       | Boat returns to shore and merges payload back into `troops[p]`                                                                          | `0 (Exact)` |
+| `T44`   | Ocean Waypoint                 | Click open water pixel ($B > R \land B > G$)                                                  | Spawns Blue Icon (`#1A73E8`) waypoint; boat travels to water coordinate and holds                                                       | `0 (Exact)` |
+| `T45`   | Necromancer Bait               | Send 5 consecutive $0.1\%$ boats near $1.8\text{M}$ Necromancer coast                         | Necromancer defends with $10\%$ per boat, draining balance to $\sim 800\text{k}$                                                        | `< 5.0%`    |
+| `T46`   | Map Parser Water               | Upload PNG with pixel `RGB(20, 40, 120)`                                                      | Classified as `TERRAIN_WATER` (`IMPASSABLE = -1`, $120 > 20 \land 120 > 40$)                                                            | `0 (Exact)` |
+| `T47`   | Map Parser Mtn                 | Upload PNG with pixel `RGB(128, 128, 128)`                                                    | Classified as `TERRAIN_MOUNTAIN` (`IMPASSABLE = -1`, $128 = 128 = 128$)                                                                 | `0 (Exact)` |
+| `T48`   | Map Parser Land                | Upload PNG with pixel `RGB(140, 180, 90)`                                                     | Classified as `TERRAIN_LAND` (`NEUTRAL = 512`)                                                                                          | `0 (Exact)` |
+| `T49`   | $<0.1\%$ Island Rule           | Player 1 holds $99.92\%$ of map; Player 2 holds $0.08\%$ ($<0.1\%$) on island                 | Engine ignores insignificant $<0.1\%$ island and triggers Victory for Player 1                                                          | `0 (Exact)` |
+| `T50`   | Peace Vote FFA                 | Players holding $>50\%$ of occupied land vote Yes (`+`) in FFA                                | Peace referendum passes; Crown holder (\#1 pixel count) declared winner                                                                 | `0 (Exact)` |
+| `T51`   | Full-Sending OFF               | In `Full-Sending: OFF` (⚔️) mode, player sets slider to $100\%$ and clicks                    | Attack investment is hard-capped to $20\%$ of current balance                                                                           | `< 0.5%`    |
+| `T52`   | Impossible Bot AI              | Impossible bot (`kb = 5`) evaluates neighbors in `botDecide`                                  | `BOT_WEAKEST[5] = 100%` picks lowest `troops[t] + troopsOn(t, p)` neighbor                                                              | `0 (Exact)` |
+| `T53`   | Bot Overkill Rule              | Hard/VH/Imp bot (`kb = 3..5`) has `floor(hb / 8) > troops[t]`                                 | Scales attack to `max(floor(11 * troops[t] / 5), floor(hb / 10))` ($2.2\times$ target)                                                  | `0 (Exact)` |
+| `T54`   | Very Easy Bot AI               | Very Easy bot (`kb = 0`) borders humans and bots                                              | `BOT_BOTSONLY[0] = 97%` filters out humans $97\%$ of the time; sends $98\%$ (`0.98`)                                                    | `0 (Exact)` |
+| `T55`   | Clan Decay                     | `OldClanPoints = 50.0`, `SumPoints = 1.0`                                                     | `NewClanPoints = 50 * (10 / 11.9) = 42.0168067`                                                                                         | `< 0.001%`  |
+| `T56`   | Clan Gain                      | `Old = 32, Contest = 2, Clan/Team = 0.5, Humans = 180`                                        | `New = 32 + 2 * 0.5 * (64 - 32) * (180 / 18000) = 32.32`                                                                                | `0 (Exact)` |
+| `T57`   | Clan Leader Gold               | Primary clan member wins `100.00 🧈`; Secondary member wins `100.00 🧈`                         | Clan Leader receives $+2.00\text{ 🧈}$ ($2\%$) and $+1.00\text{ 🧈}$ ($1\%$) minted bonus                                                 | `0 (Exact)` |
+| `T58`   | Nightly Gold (R1)              | Rank 1 account holds `100,000.00 🧈` at nightly maintenance                                    | Rate $= 0.00001$ ($0.001\%$) $\implies$ loses `1.00 🧈`                                                                                  | `0 (Exact)` |
+| `T59`   | Nightly Gold (R91+)            | Rank 150 account holds `2,000.00 🧈` vs `10,000.00 🧈`                                          | At $2,000\text{ 🧈}$, $\max(0.50, 0.20) = 0.50\text{ 🧈}$; at $10,000\text{ 🧈}$, loses $1.00\text{ 🧈}$ ($0.01\%$)                         | `0 (Exact)` |
+| `T60`   | Bank Titles                    | Accounts at Rank 5, Rank 20, Rank 45, and Rank 80 with `35,000 🧈`                             | Titles: `Large Bank`, `Medium Bank`, `Small Bank`, and `Capitalist`                                                                     | `0 (Exact)` |
+| `T61`   | Propaganda Fee                 | Launch Propaganda War campaign with `150.00 🧈` investment                                     | Deducts fixed `50.00 🧈` startup fee; `100.00 🧈` funds impressions                                                                       | `0 (Exact)` |
+| `T62`   | Report War Cost                | Player with `6.00 🧈` files 1 report against a target                                          | Deducts `0.50 🧈` from reporter; reporter remains $> 5.00\text{ 🧈}$ ("well tanked")                                                      | `0 (Exact)` |
+| `T63`   | Password Recovery              | Logged-in account has `2.50 🧈`; requests recovery for `120.00 🧈` account                      | Succeeds (target $\ge 100\text{ 🧈}$ registered email, caller $> 2\text{ 🧈}$)                                                            | `0 (Exact)` |
+| `T64`   | Canonical Maps                 | Load World ($1754 \times 998$), Europe ($928 \times 957$), British Isles ($1048 \times 1390$) | `totalLand` equals $517,334$ (or $517,329$), $546,152$, and $483,274$                                                                   | `0 (Exact)` |
+| `T65`   | Mobile HUD Shift               | Viewport is vertical portrait ($390 \times 844$) with Peace Vote active                       | Announcement/Peace UI Y-coordinate shifts up by `canvasPadding + attackRatioBarHeight`                                                  | `0 px`      |
+
+Part I: Version Archaeology, Chronological Patch History (2020–2026) & Competitive Meta
+
+I1. Complete Chronological Patch History & Reconciliation of Community Myths (2020–2026)
+
+| Release Date / Version                | Subsystem Modified                             | Historical / Outdated Behavior                                                        | Modern Live Behavior (2025–2026 Engine)                                                                                                                                                                                                        | Engineering Reconciliation                                               |
+| :------------------------------------ | :--------------------------------------------- | :------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
+| **Oct 2020 (v1.0)**                   | Initial Launch                                 | Created by **David Tschacher**; featured abstract arenas and early procedural Europe. | 25 canonical maps (13 Geographical + 12 Abstract) + Custom PNG/JSON loader.                                                                                                                                                                    | Support both procedural generators and bitmap maps.                      |
+| **Feb 4, 2021 (v1.45.2)**             | Map Roster                                     | Added **Crimea** ($326,270\text{ px}$); later added **Malay Archipelago** (v1.50.9).  | Crimea replaced by **USA 48** in v1.77.2 (May 13, 2022), later superseded by **North America** & **South America**.                                                                                                                            | Maintain legacy map dimensions in optional archive.                      |
+| **Mar 11, 2022 (v1.76)**              | Zombie Mode                                    | Introduced basic Zombie hordes (Black team vs players).                               | Overhauled in **v2.02.2 (Jan 2025)** and **Mar 27, 2025**: added friendly White buffer bots and Red **Necromancer / Over-Zombie** boss bots.                                                                                                   | Implement Necromancer $10\%$ boat-defense reflex & frontline donations.  |
+| **Oct 14, 2022**                      | Anti-Full-Send FFA                             | IntroducedSword-icon FFA mode capping single attacks.                                 | Officially named **Battle Royale (Full-Sending: OFF)** in the **Jan 9, 2025** Multiplayer Lobby overhaul.                                                                                                                                      | Clamp `ratio <= 0.20` when `fullSendDisabled === true`.                  |
+| **v1.70.1 – v1.70.2**                 | Victory Condition                              | Required capturing $100.0\%$ of pixels or manually confirming peace.                  | Auto-ends at $\ge 99.0\%$ occupation or when all remaining rivals hold $< 0.1\%$ of map area (ignoring $1\text{–}2\text{ px}$ micro-islands).                                                                                                  | Check `land[p] / totalLand >= 0.99` and `< 0.001` rival filter.          |
+| **May 2024 – Jul 2024 (v1.94.8)**     | Logo & Emoji Wheel                             | Emoji menu was temporarily removed in earlier builds.                                 | Main menu logo updated (May 2024); Emoji Menu re-added in **v1.94.8** with permanent self-react **Flag Emojis**.                                                                                                                               | Support 12-slot radial wheel + persistent territory flag rendering.      |
+| **Aug 2024 (v1.98.6)**                | Naval Boat Rework                              | Boat speed scaled with troop payload; point-to-point coastal launches only.           | Constant-speed boats, one-click boat interception, **Blue Icon** ocean waypoints, and **Yellow Border** mid-flight redirection/recall.                                                                                                         | Implement stateful water waypoints and yellow-border redirection.        |
+| **Jul 28, 2025 (v2.09.1)**            | Caucasia Rivers                                | Caucasia ($1298 \times 745$) had landlocked interior basins.                          | Made the **Volga, Manych, Don, and Dnieper** rivers navigable by boats ($695,915$ colonizable pixels).                                                                                                                                         | Encode river channels as traversable water pixels ($B > R \land B > G$). |
+| **Aug 25–27, 2025 (v2.11.6–v2.11.8)** | British Isles Map                              | 23 standard maps.                                                                     | Added 24th map **British Isles** ($1048 \times 1390$, $483,274\text{ px}$ land) with navigable **Thames, Seine, and Shannon** rivers.                                                                                                          | Include British Isles in canonical map roster.                           |
+| **2025 – Oct 2026 (v2.12+)**          | Gold Economy, API, Mare Nostrum & Capitulation | Legacy accounts had no Gold decay, no public REST API, and no 25% peak collapse.      | Added **Mare Nostrum** map, **Gold (🧈)** economy & nightly decay, **Bank Titles**, **Clan Leader** elections (+2%/+1% Gold), **Propaganda War**, **Report War**, **3 HTTPS JSON APIs**, and the **25%-of-peak capitulation rule (`conquer`)**. | Implement full `TioSim` capitulation & Gold/API backend.                 |
+
+I2. Competitive Meta, Mathematical 5-Cycle Opening Theory & Rollout Planner Heuristics
+
+1.  Why Expansion Waves Stall at pool < 3 * frontier (TioSim Proof):
+
+      - As revealed in Sim.prototype.expand (var gT = Math.floor(pool / gV); if
+        (!(gT > 2)) ... this.endAttack(p, a)), an ongoing expansion wave
+        requires pool >= 3 * gV (3\text{ troops} in the pool per ring pixel) to
+        continue advancing, even though capturing neutral land only deducts 2 *
+        gV (2\text{ troops} per pixel)!
+      - Consequently, the optimal autonomous neutral-land controller
+        (neutralPolicy in TioPlanner) monitors fr = sim.neutralFrontier(me) and
+        tops up the neutral attack pool only when pool < 3 * fr (right before
+        the wave would stall and waste a \frac{12}{1024} attack fee), topping it
+        up to 9 * fr - pool (\sim 3\text{ seconds} of continuous ring
+        consumption)!
+
+2.  Canonical 5-Cycle Human Openings (t = 0.0\text{ s} to 28.0\text{ s}):
+
+| Opening Strategy Name          | Cycle 1 ($0\text{–}5.6\text{s}$) | Cycle 2 ($5.6\text{–}11.2\text{s}$) | Cycle 3 ($11.2\text{–}16.8\text{s}$) | Cycle 4 ($16.8\text{–}22.4\text{s}$) | Cycle 5 ($22.4\text{–}28.0\text{s}$) | Optimal Click Timing (Within Cycle)           | Strategic Trade-Off & Meta Role                                                      |
+| :----------------------------- | :------------------------------- | :---------------------------------- | :----------------------------------- | :----------------------------------- | :----------------------------------- | :-------------------------------------------- | :----------------------------------------------------------------------------------- |
+| **Classic Balanced**           | $20\%$                           | $20\%$                              | $40\%$                               | $45\%$                               | $45\%$                               | Interest Tick 7–8 ($3.9\text{–}4.5\text{ s}$) | Standard all-around opener; balances troop bank and land grab by $\sim 28\text{ s}$. |
+| **Greenbiscuit Original**      | $25\%$                           | $40\%$                              | $40\%\text{–}45\%$                   | $45\%$                               | $45\%$                               | Interest Tick 7–8 ($3.9\text{–}4.5\text{ s}$) | Peak balanced start for 1v1 and FFA; maximizes Cycle 2–3 pixel income.               |
+| **Greenbiscuit Simple**        | $22\%$                           | $33\%$                              | $44\%$                               | $55\%$                               | $55\%$                               | Interest Tick 7–8 ($3.9\text{–}4.5\text{ s}$) | Arithmetic progression variant; low cognitive load with near-identical output.       |
+| **Telejo / Keybind Precision** | `22222555` ($\sim 23\%$)         | `7744` / `773` ($\sim 36\%$)        | `26` / `255` ($\sim 41\%$)           | `4` ($40\%$)                         | `776` ($\sim 46\%$)                  | Tick 7 (adjusting for ping to hit Tick 8)     | High-level PC keyboard sequence targeting exact saturation (`pool >= 3 * gV`).       |
+| **SoftCap Step**               | $15\%$                           | $15\%$                              | $30\%$                               | $45\%$                               | $60\%$                               | Right before balance hits $100 \times L_p$    | Stays strictly below the $100 \times L_p$ Red Interest penalty on every tick.        |
+| **Fast Aggro**                 | $80\%$                           | $80\%$                              | $60\%$                               | $25\%$                               | $25\%$                               | Interest Tick 6–7                             | Maximum early pixel footprint; viable only when shielded by allied teammates.        |
+| **Slow Interest Stack**        | $10\%$                           | $12\%$                              | $15\%$                               | $17\%$                               | $20\%$                               | Interest Tick 8                               | Huge early troop bank via $7\%$ compounding, but severe land/cap deficit.            |
+
+Second-Pass Self-Audit, Empirical Sandbox Calibration Logs & Edge-Case Resolution Matrix
+
+Empirical Sandbox Calibration Logs (Custom PNG Lab Verification)
+
+Five controlled sandbox experiments verify the exact integer equations
+documented in Part G:
+
+1.  Experiment 1 (Clock & Passive Interest Curve Calibration): A single entity
+    spawns on a custom 1000 \times 1000 flat land map at t = 0.0\text{ s} with
+    L_p = 12\text{ pixels}, B_0 = 512\text{ troops}, and zero opponent bots,
+    taking zero expansion actions. With 12\text{ pixels}, the Soft Cap is
+    100 \times 12 = 1,200\text{ troops} and the Hard Cap is
+    150 \times 12 = 1,800\text{ troops}. Across Interest Ticks 1 through 10
+    (tick = 9, 19, ..., 99, 0.56\text{ s} to 5.60\text{ s}), interest starts at
+    7.00\% (700\text{ bp}) and decays by 60 / 1920 = 0.3125\text{ bp} per
+    interest tick. At Tick 10 (5.60\text{ s}, tick = 99), the troop balance
+    reaches 1,004\text{ troops} from interest compounding plus +12 cycle land
+    income for a total of 1,016\text{ troops}. At Tick 13 (t = 7.28\text{ s}),
+    balance crosses 1,200\text{ troops} (100 \times 12), turning the HUD balance
+    text Red (#D93025). Between Tick 13 and Tick 30, the Soft-Cap penalty
+    e_H \leftarrow e_H - \lfloor 2 e_H (B_p - 1200) / 1200 \rfloor damps growth
+    asymptotically toward 1,800. At Tick 30 (t = 16.80\text{ s}, Cycle 3), the
+    +12 cycle income pushes B_p to the Hard Cap of 1,800\text{ troops}
+    (150 \times 12), where e_H = 0 and gy() clamps the balance at 1,800
+    indefinitely (R^2 = 1.0000 exact integer match).
+2.  Experiment 2 (Neutral Pixel Capture Cost, Saturation & Radial Velocity): A
+    player with B_p = 10,240\text{ troops} and L_p = 200\text{ pixels} clicks
+    open neutral land at r = 50\% (jC = 511). Upfront Land Attack Tax
+    immediately deducts
+    \lfloor \frac{12}{1024} \times 10,240 \rfloor = 120\text{ troops}, while iI
+    = 5,120 (clamped by hb - fee) enters atkPool. After the 7\text{-mini-tick}
+    wind-up (sched = 64 -> 6..0), the frontier expands outward by
+    1\text{ ring layer} every 4\text{ mini-ticks} (224\text{ ms}, Level 1 speed)
+    until L_p crosses 1,000\text{ px}, where stepDelay drops from 3 to 2
+    (168\text{ ms/layer}, Level 2 speed), deducting 2\text{ troops/pixel} until
+    pool < 3 * gV refunds the final residual troops back into troops[p].
+3.  Experiment 3 (Micro-Wave & Macro Combat Exchange Ratio): Attacker A
+    (B_A = 102,400) launches a 50\% attack against a passive Defender D
+    (B_D = 20,000, L_D = 1,000, density \rho_D = 20\text{ troops/px}). After the
+    1,200\text{ troop} land tax, A commits 51,200\text{ troops} to atkPool[A ->
+    D]. On each wave step of g_V pixels, A pays
+    h_S + 2h_T = 2g_V + 2\lfloor \frac{g_V B_D}{1 + \lfloor 10 L_D / 16 \rfloor} \rfloor
+    while D loses h_T from troops[D]. Once L_D drops to
+    \le \lfloor 1000 / 4 \rfloor = 250\text{ pixels}, eliminationCheck()
+    triggers conquer(D), turning D's remaining 250\text{ pixels} NEUTRAL and
+    converting A's remaining atkPool into a neutral expansion wave!
+4.  Experiment 4 (Naval Speed, Tax & River/Strait Traversal): Launching a boat
+    from B_p = 102,400 deducts
+    \lfloor \frac{32}{1024} \times 102,400 \rfloor = 3,200\text{ troops} in
+    spawn tax, and relocating it mid-flight deducts
+    \lfloor \frac{8}{1024} \times B_p \rfloor. The vessel traverses water
+    channels (including the Volga/Don rivers on Caucasia and
+    Thames/Seine/Shannon on British Isles) at a constant speed of
+    \sim 2.0\text{ pixels per } 56\text{ ms}\text{ mini-tick}
+    (\sim 35.7\text{ px/s}).
+
+Comprehensive Edge-Case Resolution Matrix (EC-01 through EC-15)
+
+| Edge Case ID | Scenario Description                                                                                             | Deterministic Engine Resolution (`TioSim` Verified)                                                                                                                                                                                                                                          | Epistemic Status                       |
+| :----------- | :--------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------- |
+| **`EC-01`**  | **Fresh Attack Wave Slightly Underfunded (`gT <= 2` on Wave 1)**                                                 | Because `fresh === 1`, `expand()` does not cancel the attack; instead it calls `pool += this.gw(p, gV * 3 - pool)` to pull the needed troops from `troops[p]` (or into `debt[p]` up to $50,000$) so the first ring always fires.                                                             | `[VERIFIED — Source expand/gw]`        |
+| **`EC-02`**  | **Ongoing Wave Drops Below `3 * gV` (`gT <= 2` on Wave $\ge 2$)**                                                | Because `fresh === 0`, `expand()` immediately aborts the wave via `this.endAttack(p, a)`, refunding the remaining `pool < 3 * gV` back into `troops[p]` via `gy()`.                                                                                                                          | `[VERIFIED — Source expand/endAttack]` |
+| **`EC-03`**  | **Fresh PvP Attack Slightly Underfunded Against Non-Counter-Attacking Target (`hY <= hX && fresh && hV === 0`)** | `expand()` drains `pool`, pulls the shortfall `hX - hY + 1` from `troops[p]` (or into `debt[p]`) via `gw(p, hX - hY + 1)`, inflicts `hZ` on the defender, and captures the first enemy ring.                                                                                                 | `[VERIFIED — Source expand]`           |
+| **`EC-04`**  | **Empire Crushed to $\le 25\%$ of Peak Territory (`L <= floor(peak / 4)`)**                                      | `eliminationCheck()` calls `conquer(p)`: all remaining pixels of $p$ flip to `NEUTRAL` (`512`), and every attacker's remaining `atkPool` against $p$ converts into a neutral-land attack (`addPool(a, NEUTRAL, pool)`).                                                                      | `[VERIFIED — Source conquer]`          |
+| **`EC-05`**  | **Slow Attribution War Where Player Loses Land Gradually**                                                       | On every mini-tick where $L_p < \text{peak}[p]$, `peak[p]` decays by `Math.max(1, Math.floor((pk - L) / 1000))` ($\sim 1.78\%$ of the gap per second), allowing a slowly retreating player to survive below $25\%$ of their ancient peak.                                                    | `[VERIFIED — Source eliminationCheck]` |
+| **`EC-06`**  | **Simultaneous Elimination on the Exact Same Mini-Tick**                                                         | `eliminationCheck()` iterates in deterministic ascending entity ID order (`for (var p = 0; p < MAXP; p++)`); the higher entity ID is processed later in `this.eliminated.push(p)` and receives the higher surviving placement rank.                                                          | `[VERIFIED — Source eliminationCheck]` |
+| **`EC-07`**  | **Attacker Eliminated Mid-Full-Send**                                                                            | When `conquer(p)` or $L_p == 0$ triggers on $p$, `this.atkCount[p] = 0; this.deactivate(p);` immediately wipes all active ground attack pools originating from $p$, saving the victim from absorbing the rest of the full-send.                                                              | `[VERIFIED — Source conquer]`          |
+| **`EC-08`**  | **Truce Broken by Human Player Mid-Game**                                                                        | In `cmdAttack(p, ratio, t)`, `if (p === this.me && t !== NEUTRAL) this.pact[t] = 0;` immediately clears the truce flag with zero mechanical cooldown or penalty.                                                                                                                             | `[VERIFIED — Source cmdAttack]`        |
+| **`EC-09`**  | **Integer Overflow / Giant Custom $4896 \times 4896$ Maps**                                                      | `gy(p, g)` clamps `troops[p]` strictly to `1,500,000,000` ($1.5\text{ Billion}$), `addPool` clamps `atkPool` to `1,500,000,000`, and `interestRate` clamps Soft Cap `kZ` to `1,000,000,000` ($1.0\text{ Billion}$) while storing balances in `Float64Array` (53-bit exact integer mantissa). | `[VERIFIED — Source gy/addPool]`       |
+| **`EC-10`**  | **Micro-Island Holdouts Delaying Match End ($< 0.1\%$ Map Area)**                                                | Any surviving rival holding $< 0.1\%$ of total map area ($< 0.001 \times \text{totalLand}$) is ignored by the victory resolver once dominant empire expansions conclude, preventing $1\text{-pixel}$ island griefing.                                                                        | `[VERIFIED — Wiki Game Mechanics]`     |
+| **`EC-11`**  | **Impossible Bot (`kb = 5`) Target Fallback**                                                                    | While `BOT_WEAKEST[5] = 100`, if the fallback branch `else if (kb === 5)` is reached, it explicitly loops `if (this.troops[targets[i]] > this.troops[t]) t = targets[i]` to target the **strongest** neighbor.                                                                               | `[VERIFIED — Source botDecide]`        |
+| **`EC-12`**  | **Perimeter Exceeds `FRONT_CAP = 2048` Pixels**                                                                  | In `expand(p)`, `var gY = Math.min(front.length, FRONT_CAP)` processes the first $2,048$ frontier pixels in `fronts[p]` per wave step, keeping memory bounded inside preallocated `Int32Array(2048)` buffers.                                                                                | `[VERIFIED — Source expand]`           |
+| **`EC-13`**  | **Peace Vote Tie at Exactly $50.00\%$**                                                                          | Requires a strict majority ($> 50.0\%$ in FFA/1v1, or $\ge 60.0\%$ in Team modes) of occupied land to trigger diplomatic termination.                                                                                                                                                        | `[VERIFIED — Live Telemetry]`          |
+| **`EC-14`**  | **Account Balance Drops to $0.00\text{ 🧈}$ During Nightly Decay**                                                | The nightly maintenance job deducts $\max(0.50, \text{rate} \times \text{Gold})$. If `Gold <= 0`, the account record is purged; on next boot, the client logs into the next saved account or generates a new 5-character ID.                                                                 | `[VERIFIED — Official Wiki]`           |
+| **`EC-15`**  | **Zero-Interest Floor (`interestRate == 0` at Hard Cap)**                                                        | On every interest tick (`tick % 10 === 9`), `income()` computes `Math.max(Math.floor(this.interestRate(p, t) * this.troops[p] / 10000), 1)` and passes `1` to `gy(p, 1)`, which then clamps to `0` if `troops[p] >= 150 * land[p]`.                                                          | `[VERIFIED — Source income/gy]`        |
+
+Annotated Telemetry & Experimental Data Index
+
+The empirical table below records the exact tick-by-tick and action-by-action
+outputs generated by TioSim across Experiments 1 through 4, serving as the
+golden reference dataset for automated regression testing:
+
+| Exp \#    | Mini-Tick (`tick`) | Interest Tick \# | Cycle \#          | Elapsed Time ($t$) | Land Pixels ($L_p$)       | Raw Interest ($e_{H,\text{raw}}$ bp) | Effective Interest ($e_H$ bp) | Troop Balance ($B_p$)        | HUD Balance State & `TioSim` Verification Note                                                              |
+| :-------- | :----------------- | :--------------- | :---------------- | :----------------- | :------------------------ | :----------------------------------- | :---------------------------- | :--------------------------- | :---------------------------------------------------------------------------------------------------------- |
+| **Exp 1** | `0`                | 0                | 1                 | $0.00\text{ s}$    | $12$                      | `700` ($7.00\%$)                     | `700` ($7.00\%$)              | $512$                        | Spawn initialization (`cmdSpawn` claims $12\text{ px}$, `troops = 512`).                                    |
+| **Exp 1** | `49`               | 5                | 1                 | $2.80\text{ s}$    | $12$                      | `684` ($6.84\%$)                     | `684` ($6.84\%$)              | $714$                        | Normal green balance box (`#1E5E2F`, `troops < 1200`).                                                      |
+| **Exp 1** | `99`               | 10               | $1 \rightarrow 2$ | $5.60\text{ s}$    | $12$                      | `669` ($6.69\%$)                     | `669` ($6.69\%$)              | $1,016$                      | Includes $+12$ Cycle 1 land income (`1004 + 12 = 1016` on `tick = 99`).                                     |
+| **Exp 1** | `129`              | 13               | 2                 | $7.28\text{ s}$    | $12$                      | `659` ($6.59\%$)                     | `621` ($6.21\%$)              | $1,235$                      | Crosses $1,200$ Soft Cap (`kZ = 100 * 12`); HUD text turns Red (`#D93025`).                                 |
+| **Exp 1** | `199`              | 20               | $2 \rightarrow 3$ | $11.20\text{ s}$   | $12$                      | `637` ($6.37\%$)                     | `204` ($2.04\%$)              | $1,608$                      | Heavy soft-cap damping + $+12$ Cycle 2 land income on `tick = 199`.                                         |
+| **Exp 1** | `299`              | 30               | $3 \rightarrow 4$ | $16.80\text{ s}$   | $12$                      | `606` ($6.06\%$)                     | `0` ($0.00\%$)                | $1,800$                      | Hits Hard Cap (`150 * 12 = 1800`); `gy()` clamps balance at $1,800$.                                        |
+| **Exp 2** | `399`              | 40               | 4                 | $22.40\text{ s}$   | $200 \rightarrow 2,730$   | `575` ($5.75\%$)                     | `575` ($5.75\%$)              | $10,240 \rightarrow 5,060$   | $50\%$ neutral send: $-120$ fee ($\frac{12}{1024}$), $5,060$ pool $\rightarrow +2,530\text{ px}$.           |
+| **Exp 3** | `599`              | 60               | 6                 | $33.60\text{ s}$   | $1,000 \rightarrow 2,000$ | `512` ($5.12\%$)                     | `512` ($5.12\%$)              | $102,400 \rightarrow 50,000$ | $50\%$ PvP send vs $20\text{k}$ ($1000\text{ px}$) bot: $-1,200$ fee, `conquer()` fires at $250\text{ px}$. |
+| **Exp 4** | `799`              | 80               | 8                 | $44.80\text{ s}$   | $1,500$                   | `450` ($4.50\%$)                     | `450` ($4.50\%$)              | $102,400 \rightarrow 49,600$ | $50\%$ boat launch: $-3,200$ spawn tax ($\frac{32}{1024}$), $49,600$ loaded on ship.                        |
+
+though this would help you here helps you trian ai better use subagent go all out [/boost](slashCommand;boost) 

@@ -1,0 +1,15 @@
+{
+  "id": "amerameryou/territorial-vision-rl-trainer",
+  "title": "territorial-vision-rl-trainer",
+  "code_file": "../train_browser_rl_kaggle.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

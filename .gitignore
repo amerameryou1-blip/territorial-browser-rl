@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.pyo
+kaggle_output/*.log
+*.tmp
+.system_generated/
